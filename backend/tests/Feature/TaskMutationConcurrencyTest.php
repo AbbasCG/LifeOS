@@ -22,8 +22,10 @@ use Tests\TestCase;
  * HTTP API. Nothing depends on a sleep: the second writer can only continue after the first committed (or rolled back), and must then see the
  * committed row.
  *
- * The control tests run the same race with the previous behaviour and show the defect really happens there (a second next occurrence, a
- * deadlock, a unique-key error), so the proofs above cannot pass by accident. These tests commit real rows; tearDown deletes them.
+ * The two control tests run the same race with the previous behaviour and show the defect really happens there (a second next occurrence,
+ * a deadlock), so those proofs cannot pass by accident. The holder only reports this test's own backend as the waiter (WAITER_PID). These
+ * tests commit real rows and tearDown deletes every row of the tables they use: run them on a test database no other suite uses at the
+ * same time (CI runs the suite serially).
  */
 class TaskMutationConcurrencyTest extends TestCase
 {
@@ -256,7 +258,7 @@ class TaskMutationConcurrencyTest extends TestCase
     private function startHolder(string $script, array $args): void
     {
         $command = [PHP_BINARY, base_path("tests/Support/{$script}"), ...array_map('strval', $args)];
-        $env = array_merge(getenv(), ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql'], array_filter([
+        $env = array_merge(getenv(), ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql', 'WAITER_PID' => (string) DB::selectOne('select pg_backend_pid() as pid')->pid], array_filter([
             'DB_HOST' => config('database.connections.pgsql.host'), 'DB_PORT' => (string) config('database.connections.pgsql.port'), 'DB_DATABASE' => config('database.connections.pgsql.database'),
             'DB_USERNAME' => config('database.connections.pgsql.username'), 'DB_PASSWORD' => config('database.connections.pgsql.password'),
         ]));

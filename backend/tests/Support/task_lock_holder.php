@@ -44,9 +44,11 @@ $say = function (string $line): void {
 };
 $waitForWaiter = function () use ($bound, $say): void {
     $holder = (int) DB::selectOne('select pg_backend_pid() as pid')->pid;
+    // Only the test process's own backend counts as the waiter (WAITER_PID), never some other session queued behind these locks.
+    $only = (int) getenv('WAITER_PID');
     $deadline = microtime(true) + $bound;
     while (microtime(true) < $deadline) {
-        $rows = DB::connection('monitor')->select("select pid, wait_event_type, wait_event, state, query from pg_stat_activity where wait_event_type = 'Lock' and ? = any (pg_blocking_pids(pid))", [$holder]);
+        $rows = DB::connection('monitor')->select("select pid, wait_event_type, wait_event, state, query from pg_stat_activity where wait_event_type = 'Lock' and ? = any (pg_blocking_pids(pid))".($only ? ' and pid = ?' : ''), array_filter([$holder, $only]));
         if ($rows) {
             $say('waiter '.json_encode($rows));
 

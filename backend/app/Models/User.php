@@ -104,7 +104,8 @@ class User extends Authenticatable
     /**
      * Lock the user's row to order work per user (the booking lock). Inside a transaction only.
      *
-     * Lock order across the app: user row, proposal row, task rows (ascending id), then calendar rows. On PostgreSQL the lock is FOR NO KEY UPDATE,
+     * Lock order across the app: user row, proposal row, task rows (ascending id), then calendar rows; every transaction that writes a task or
+     * a row referencing one takes this lock first (see CalendarBooking for the full rule and its two exceptions). On PostgreSQL the lock is FOR NO KEY UPDATE,
      * not FOR UPDATE: every insert of a row with a foreign key to the user (tasks, calendar events, ...) takes FOR KEY SHARE on the user row, which
      * FOR UPDATE would conflict with. A path that holds a task lock and then inserts a task would then deadlock with a booking holding the user row
      * and waiting for that task. FOR NO KEY UPDATE still excludes every other holder of this lock, and never blocks those inserts.
