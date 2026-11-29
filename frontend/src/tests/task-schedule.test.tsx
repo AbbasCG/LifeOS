@@ -294,7 +294,10 @@ describe('booking an unscheduled task', () => {
   })
 
   it('shows the row as scheduled at once after success, with the booking choices gone, and reads tasks and calendar again', async () => {
-    const f = stub({ tasks: [task()], calendar: [] })
+    // Like the real server, a task read after the booking returns the task with its session; the refetch can land at any moment.
+    const booked = { status: 201, body: { data: { id: 99 }, schedule: session({ session_id: 99 }) } }
+    const state: Stub = { tasks: [task()], calendar: [], post: () => { state.tasks = [task({ schedule: session({ session_id: 99 }) })]; return booked } }
+    const f = stub(state)
     const calendar = vi.fn()
     window.addEventListener(CALENDAR_CHANGED, calendar)
     const { container } = render(wrap(<TasksPage />))
@@ -305,6 +308,9 @@ describe('booking an unscheduled task', () => {
     expect(screen.queryByRole('group', { name: 'Schedule' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Reschedule' })).toBeInTheDocument()
     await waitFor(() => expect(taskReads(f)).toBeGreaterThan(before))
+    // Still scheduled once the tasks were read again.
+    expect(container.querySelector('.sched-badge')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reschedule' })).toBeInTheDocument()
     expect(calendar).toHaveBeenCalled()
     window.removeEventListener(CALENDAR_CHANGED, calendar)
   })
