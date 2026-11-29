@@ -99,6 +99,9 @@ class FocusController extends Controller
             'notes' => 'nullable|string|max:2000',
         ]);
         $session = DB::transaction(function () use ($request, $id, $data) {
+            // The user row first, as every write that can touch a task does (this one adds the session's minutes to its task): without it the
+            // session row was locked before the task, the reverse of a task delete, which locks the task and then sets its sessions' task_id null.
+            User::lockForOrdering($request->user()->id);
             $s = FocusSession::where('user_id', $request->user()->id)->lockForUpdate()->findOrFail($id);
             $action = $data['action'];
             if ($action === 'note') {
