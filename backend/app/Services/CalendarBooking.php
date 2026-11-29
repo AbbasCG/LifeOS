@@ -24,6 +24,14 @@ use Illuminate\Support\Facades\DB;
  * callers lock a proposal between the two only through their own transaction (it is taken inside the callback, after the user row, which keeps
  * the order). The planned-window sync of a task runs after commit, so no task lock is ever taken while a calendar row is locked.
  *
+ * The rule that actually prevents deadlocks: every transaction that writes a task, or a row that references one (integration links,
+ * calendar events, focus sessions, all SET NULL on delete), takes the user row FIRST. Holders of the user row are strictly one after the
+ * other, so the order of the rows they lock after it does not matter between them (an EMC event locks link then task, a focus update
+ * session then task, an undo may lock an event before a task). The per-table order above only binds a writer that skips the user lock,
+ * and there are two today: TaskScheduler::syncPlannedWindow (after commit, a single task row, never waits while holding it) and the
+ * webhook job, which locks its delivery row before EmcTicketSync takes the user row (no holder of the user row ever locks a delivery).
+ * A new writer that skips the user lock and touches tasks and their links, sessions or events WILL deadlock with these; take it first.
+ *
  * The overlap rule itself is CalendarService::overlaps (half-open [start, end), recurring and external events included).
  */
 class CalendarBooking

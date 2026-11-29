@@ -57,9 +57,13 @@ class WorkspaceController extends Controller
         return self::MODELS[$resource];
     }
 
-    private function owned(Request $request, string $resource, int $id): Model
+    /**
+     * @param  bool  $lock  read the row FOR UPDATE (inside a transaction that already holds the user lock): every value a write depends on is
+     *                      then read after any concurrent writer of this row has committed
+     */
+    private function owned(Request $request, string $resource, int $id, bool $lock = false): Model
     {
-        $record = $this->model($resource)::where('user_id', $request->user()->id)->findOrFail($id);
+        $record = $this->model($resource)::where('user_id', $request->user()->id)->when($lock, fn ($q) => $q->lockForUpdate())->findOrFail($id);
         abort_unless((new OwnedResourcePolicy)->view($request->user(), $record), 403);
 
         return $record;
@@ -196,8 +200,8 @@ class WorkspaceController extends Controller
     }
 
     /**
-     * Lock order across the app is: user row, proposal row, task rows (ascending id), calendar rows. This method takes the user row first and then
-     * only updates the one task row, so it follows that order and cannot deadlock with plan acceptance (user, proposal, tasks) or with the
+     * Lock order across the app is: user row, proposal row, task rows (ascending id), calendar rows. This method takes the user row first, then
+     * reads the task FOR UPDATE and only updates that one row, so it follows that order and cannot deadlock with plan acceptance (user, proposal, tasks) or with the
      * assistant (proposal, tasks). Its UPDATE of the task row also queues behind a scheduler that holds the task's FOR UPDATE lock.
      *
      * A task request with a `schedule` key (one-step save) runs inside CalendarBooking::run instead: the same user lock, then the task row
@@ -232,7 +236,9 @@ class WorkspaceController extends Controller
                     return new WorkspaceResource($firstTask);
                 }
             }
-            $record = $id ? $this->owned($request, $resource, $id) : new $model;
+            // A task is read FOR UPDATE: whether it was complete, its completed_at and the values Eloquent compares to find the dirty fields
+            // must be the committed ones, not a copy read while another writer still held the row.
+            $record = $id ? $this->owned($request, $resource, $id, lock: $resource === 'tasks') : new $model;
             $wasComplete = $record->status === 'completed';
             if ($resource === 'tasks' && isset($data['status'])) {
                 $data['completed_at'] = $data['status'] === 'completed' ? ($record->completed_at ?? now()) : null;
@@ -299,9 +305,18 @@ class WorkspaceController extends Controller
         return $key;
     }
 
+    /**
+     * Deleting a row also writes the rows that reference it (ON DELETE SET NULL: a task's calendar sessions, focus sessions and integration link;
+     * a project's, category's or goal's tasks). So it follows the app's lock order like any other write: the user row first, then the row
+     * itself, inside one transaction. Without the user lock the delete locked the task and then the referencing rows, the reverse of paths that
+     * lock those rows first (an EMC event locks the link, then the task), which PostgreSQL ends as a deadlock.
+     */
     public function destroy(Request $request, string $resource, int $id): JsonResponse
     {
-        $this->owned($request, $resource, $id)->delete();
+        DB::transaction(function () use ($request, $resource, $id) {
+            User::lockForOrdering($request->user()->id);
+            $this->owned($request, $resource, $id, lock: true)->delete();
+        });
 
         return response()->json(['message' => 'Deleted.']);
     }

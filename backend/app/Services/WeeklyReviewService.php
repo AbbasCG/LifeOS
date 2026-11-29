@@ -144,10 +144,13 @@ class WeeklyReviewService
     public function complete(User $user, CarbonImmutable $start, array $data): array
     {
         return DB::transaction(function () use ($user, $start, $data) {
+            // The user row first, then the tasks in ascending id: the app's lock order. Without the user lock a manual completion of the same task
+            // could read it before this commit and create a second next occurrence.
+            User::lockForOrdering($user->id);
             $review = $this->save($user, $start, $data);
             $applied = ['done' => 0, 'drop' => 0, 'carry' => 0];
             $decisions = $review->decisions ?? [];
-            $tasks = Task::where('user_id', $user->id)->whereIn('id', array_keys($decisions))->whereNotIn('status', ['completed', 'cancelled'])->lockForUpdate()->get();
+            $tasks = Task::where('user_id', $user->id)->whereIn('id', array_keys($decisions))->whereNotIn('status', ['completed', 'cancelled'])->orderBy('id')->lockForUpdate()->get();
             foreach ($tasks as $task) {
                 $action = $decisions[$task->id] ?? $decisions[(string) $task->id] ?? null;
                 if ($action === 'done') {

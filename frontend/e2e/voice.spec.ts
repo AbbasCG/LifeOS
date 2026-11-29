@@ -117,6 +117,10 @@ test('dictating "next week" lights the date tile instead of changing nothing vis
     Object.assign(window, { SpeechRecognition: SayNextWeek, webkitSpeechRecognition: SayNextWeek })
     localStorage.setItem('lifeos-voice-consent', 'yes')
   })
+  // "Next week" is the coming Monday: on a Sunday that is tomorrow, and Quick add rightly lights the Tomorrow tile instead. The page clock
+  // is pinned to noon (UTC) on the Wednesday of this week or the next, so the coming Monday is always a later day than tomorrow.
+  const now = new Date()
+  await page.clock.setFixedTime(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + ((3 - now.getUTCDay() + 7) % 7), 12)))
   await setLanguage('en')
   await page.goto('/')
   await page.getByRole('banner').getByRole('button', { name: 'Add a task by voice' }).click()

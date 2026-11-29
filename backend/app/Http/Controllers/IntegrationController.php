@@ -19,12 +19,14 @@ use App\Models\CalendarAccount;
 use App\Models\ExternalTask;
 use App\Models\SyncRun;
 use App\Models\Task;
+use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\CalendarSyncService;
 use App\Services\CalendarWriteService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class IntegrationController extends Controller
@@ -302,20 +304,29 @@ class IntegrationController extends Controller
         // Copying an item into LifeOS is "import": the person may have switched it off for this connection.
         app(ConnectionPermissions::class)->authorize($external->account, ConnectionPermissions::IMPORT, $request);
         $ref = $external->sourceRef($external->account->provider);
-        $existing = Task::where('user_id', $user->id)->where('source_ref', $ref)->first();
-        if ($existing) {
-            return response()->json($existing);
-        }
-        // A date-only due is rebuilt from its calendar date in the account's CURRENT timezone (the stored instant may predate a zone change).
-        $tz = $user->timezone();
-        $dateOnly = (bool) ($external->due_at && $external->due_is_date);
-        $due = $dateOnly ? Task::endOfDay($external->due_at->setTimezone($tz)->toDateString(), $tz) : $external->due_at;
+        // The check and the insert under the user lock: two copies of the same item at once (double tap, two tabs) used to both find nothing,
+        // and the second insert then failed on the unique (user_id, source_ref) index with a 500. Now the second waits and returns the first.
         $label = $this->providers->get($external->account->provider)?->label() ?? $external->account->provider;
-        $task = Task::create([
-            'user_id' => $user->id, 'title' => mb_substr($external->title, 0, 200), 'status' => 'todo', 'priority' => $external->priority ?? 'medium',
-            'estimated_minutes' => 30, 'due_at' => $due, 'due_all_day' => $dateOnly, 'source_ref' => $ref, 'tags' => [mb_strtolower(str_replace(' ', '-', $label))],
-            'notes' => $external->url ? "Copied from {$label}: {$external->url}" : "Copied from {$label}.",
-        ]);
+        [$task, $created] = DB::transaction(function () use ($user, $external, $ref, $label) {
+            User::lockForOrdering($user->id);
+            $existing = Task::where('user_id', $user->id)->where('source_ref', $ref)->first();
+            if ($existing) {
+                return [$existing, false];
+            }
+            // A date-only due is rebuilt from its calendar date in the account's CURRENT timezone (the stored instant may predate a zone change).
+            $tz = $user->timezone();
+            $dateOnly = (bool) ($external->due_at && $external->due_is_date);
+            $due = $dateOnly ? Task::endOfDay($external->due_at->setTimezone($tz)->toDateString(), $tz) : $external->due_at;
+
+            return [Task::create([
+                'user_id' => $user->id, 'title' => mb_substr($external->title, 0, 200), 'status' => 'todo', 'priority' => $external->priority ?? 'medium',
+                'estimated_minutes' => 30, 'due_at' => $due, 'due_all_day' => $dateOnly, 'source_ref' => $ref, 'tags' => [mb_strtolower(str_replace(' ', '-', $label))],
+                'notes' => $external->url ? "Copied from {$label}: {$external->url}" : "Copied from {$label}.",
+            ]), true];
+        });
+        if (! $created) {
+            return response()->json($task);
+        }
         $this->audit->log($user, 'connected_task_copied', $request, ['provider' => $external->account->provider]);
 
         return response()->json($task, 201);
