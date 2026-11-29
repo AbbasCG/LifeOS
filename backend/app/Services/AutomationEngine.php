@@ -168,8 +168,9 @@ class AutomationEngine
     private function perform(AutomationRule $rule, array $subject): array
     {
         $user = $rule->user;
-        // Runs inside the caller's transaction, always after any request has committed (afterCommit jobs, the scheduled command). The user row
-        // first, as every write that can touch a task does, so an action on a task cannot interleave with the person's own edit of it.
+        // Runs inside execute()'s own transaction. Precondition: fire() is never called inside a transaction that already holds a task lock;
+        // today it only runs from the FireAutomations job (dispatched afterCommit) and the scheduled command. The user row first, as every
+        // write that can touch a task does, so an action on a task cannot interleave with the person's own edit of it.
         User::lockForOrdering($user->id);
         $ar = ($user->preferences()['language'] ?? 'en') === 'ar';
         $model = $subject['model'];

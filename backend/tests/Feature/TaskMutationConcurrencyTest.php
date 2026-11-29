@@ -45,6 +45,9 @@ class TaskMutationConcurrencyTest extends TestCase
             proc_terminate($this->process);
             proc_close($this->process);
         }
+        if ($this->log !== '' && is_file($this->log)) {
+            @unlink($this->log);
+        }
         if (DB::getDriverName() === 'pgsql') {
             IntegrationLink::query()->delete();
             CalendarEvent::query()->delete();
