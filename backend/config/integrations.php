@@ -25,6 +25,11 @@ return [
         // After a secret rotation the previous secret keeps working for this long.
         'secret_overlap_hours' => 24,
         'retention_days' => 7,
+        // Per provider, for its V2 endpoints only (min_schema_version 2; none exists before EMC is switched on): EMC keeps delivery rows for
+        // 30 days so it can confirm them through the status API, and empties the payload of a failed one after failed_payload_days.
+        // Every other endpoint (V1 EMC, n8n, generic) keeps retention_days and its payload rules unchanged.
+        'retention_days_by_provider' => ['emc' => 30],
+        'failed_payload_days_by_provider' => ['emc' => 7],
         // A delivery whose handler throws is tried again after these delays (seconds), up to max_attempts runs in total; then it is marked
         // failed and keeps its payload so lifeos:webhooks:retry can process it again. The delays end well inside retention_days.
         'max_attempts' => 5,
