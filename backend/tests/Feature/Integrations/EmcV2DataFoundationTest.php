@@ -28,7 +28,14 @@ class EmcV2DataFoundationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const MIGRATION = 'database/migrations/2026_11_30_100001_add_emc_v2_data_foundation.php';
+    /** The V2 data migrations, in the order they run. */
+    private const MIGRATIONS = [
+        'links' => 'database/migrations/2026_11_30_100001_add_emc_v2_columns_to_integration_links.php',
+        'legacy' => 'database/migrations/2026_11_30_100002_fill_v1_legacy_assignment_on_integration_links.php',
+        'owner_refs' => 'database/migrations/2026_11_30_100003_create_integration_owner_refs_table.php',
+        'deliveries' => 'database/migrations/2026_11_30_100004_add_outcome_to_webhook_deliveries.php',
+        'endpoints' => 'database/migrations/2026_11_30_100005_add_min_versions_to_webhook_endpoints.php',
+    ];
 
     private function legacyLink(User $user, string $externalId, array $over = []): IntegrationLink
     {
@@ -48,9 +55,23 @@ class EmcV2DataFoundationTest extends TestCase
         return json_encode(DB::table('integration_links')->where('id', $link->id)->first(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
-    private function migration(): object
+    private function migration(string $step): object
     {
-        return require base_path(self::MIGRATION);
+        return require base_path(self::MIGRATIONS[$step]);
+    }
+
+    private function migrateAll(): void
+    {
+        foreach (array_keys(self::MIGRATIONS) as $step) {
+            $this->migration($step)->up();
+        }
+    }
+
+    private function rollBackAll(): void
+    {
+        foreach (array_reverse(array_keys(self::MIGRATIONS)) as $step) {
+            $this->migration($step)->down();
+        }
     }
 
     // ---- schema ------------------------------------------------------------------------------------------------------------------------
@@ -90,8 +111,8 @@ class EmcV2DataFoundationTest extends TestCase
         $v2 = $this->legacyLink($user, 'ops:4', ['assignment_id' => 'asg_9', 'task_assignment_id' => 'asg_8']);
         $this->assertNull($old->assignment_id, 'a row as the previous code wrote it');
 
-        $this->migration()->up();
-        $this->migration()->up();
+        $this->migrateAll();
+        $this->migrateAll();
 
         $this->assertSame(['v1:legacy', 'v1:legacy'], [$old->fresh()->assignment_id, $old->fresh()->task_assignment_id]);
         $this->assertSame(['asg_9', 'asg_8'], [$v2->fresh()->assignment_id, $v2->fresh()->task_assignment_id], 'a link that already has a cycle keeps it');
@@ -105,7 +126,7 @@ class EmcV2DataFoundationTest extends TestCase
         $encrypted->setRemoteContent('Encrypted title', 'https://emc.example.com/tickets/5')->save();
         $plain = $this->legacyLink($user, 'ops:6');
 
-        $this->migration()->down();
+        $this->rollBackAll();
 
         $this->assertFalse(Schema::hasColumn('integration_links', 'remote_enc_ready'));
         $this->assertFalse(Schema::hasTable('integration_owner_refs'));
@@ -113,7 +134,7 @@ class EmcV2DataFoundationTest extends TestCase
         $rows = DB::table('integration_links')->orderBy('id')->get(['remote_title', 'remote_url'])->map(fn ($r) => [$r->remote_title, $r->remote_url])->all();
         $this->assertSame([['Encrypted title', 'https://emc.example.com/tickets/5'], ['Title of ops:6', 'https://emc.example.com/tickets/ops:6']], $rows);
 
-        $this->migration()->up();
+        $this->migrateAll();
 
         $this->assertSame('Encrypted title', $encrypted->fresh()->remoteTitle(), 'back to the plain columns, readable by the previous code and this one');
         $this->assertSame('Title of ops:6', $plain->fresh()->remoteTitle());
@@ -129,7 +150,7 @@ class EmcV2DataFoundationTest extends TestCase
         $this->legacyLink($user, 'ops:7', ['remote_title' => null, 'remote_state' => null, 'remote_priority' => null]);
 
         try {
-            $this->migration()->down();
+            $this->migration('links')->down();
             $this->fail('the rollback must refuse');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('Restore the backup', $e->getMessage());
@@ -186,7 +207,7 @@ class EmcV2DataFoundationTest extends TestCase
         $this->assertNull($link->fresh()->remoteUrl());
     }
 
-    public function test_an_emc_v1_event_now_stores_the_emc_copy_encrypted(): void
+    public function test_a_link_attached_to_an_emc_endpoint_stores_the_emc_copy_encrypted(): void
     {
         $user = User::factory()->create();
         ['endpoint' => $endpoint] = app(WebhookEndpointService::class)->create('emc', $user, 'EMC', requireEventId: true, accountKey: 'default');

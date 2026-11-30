@@ -50,6 +50,8 @@ class WebhookDeliveryQueue
             $flipped = WebhookDelivery::whereKey($delivery->id)->where('status', $delivery->status)->whereIn('status', self::REQUEUEABLE)
                 ->where('processing_generation', $generation)
                 ->when($delivery->status !== 'failed', fn ($q) => $q->whereRaw('COALESCE(next_attempt_at, received_at) < ?', [$this->staleCutoff()]))
+                // Without a redelivered body the stored payload is all there is: if the retention emptied it after refusal() looked, do nothing.
+                ->when(($rawBody === null || $rawBody === '') && $delivery->size > 0, fn ($q) => $q->whereNotNull('payload'))
                 ->update(['status' => 'accepted', 'processed_at' => null, 'next_attempt_at' => now(), 'processing_generation' => DB::raw('processing_generation + 1')]);
             if ($flipped !== 1) {
                 return false;

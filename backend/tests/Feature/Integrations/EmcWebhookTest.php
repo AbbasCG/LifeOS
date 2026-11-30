@@ -104,6 +104,8 @@ class EmcWebhookTest extends TestCase
         $this->assertSame(0, CalendarEvent::count(), 'no calendar session is created');
         $link = $this->link();
         $this->assertSame([$task->id, 1, 'assigned', 'evt-1-v1', $this->endpoint->id, 'default'], [$link->task_id, $link->version, $link->remote_state, $link->last_event_id, $link->webhook_endpoint_id, $link->account_key]);
+        $this->assertSame(['Replace the meeting-room display', 'v1:legacy', 'v1:legacy'], [$link->remoteTitle(), $link->assignment_id, $link->task_assignment_id]);
+        $this->assertNull(DB::table('integration_links')->where('id', $link->id)->value('remote_title'), 'EMC\'s title is stored encrypted, not in plain text');
         $this->assertSame('processed', $this->deliveryStatus('evt-1-v1'));
     }
 

@@ -106,9 +106,17 @@ class EmcV2DataConcurrencyTest extends TestCase
         $user = User::factory()->create();
         $this->startHolder(['owner-ref', $user->id, 'ops']);
 
-        $mine = app(OwnerRefs::class)->ensure($user, 'emc', 'ops');
+        // Inside a transaction, as lifeos:emc:create-endpoint calls it: the lost insert rolls back to its savepoint only, and the outer
+        // transaction goes on (the write after it commits).
+        $mine = DB::transaction(function () use ($user) {
+            $ref = app(OwnerRefs::class)->ensure($user, 'emc', 'ops');
+            $user->forceFill(['name' => 'After the race'])->save();
+
+            return $ref;
+        });
 
         $out = $this->finishHolder();
+        $this->assertSame('After the race', $user->fresh()->name, 'the outer transaction was not aborted');
         $this->assertWaited($out, 'integration_owner_refs');
         $this->assertSame('committed', end($out));
         $this->assertSame([$mine->owner_ref], IntegrationOwnerRef::where('user_id', $user->id)->pluck('owner_ref')->all(), 'the one the other process created');

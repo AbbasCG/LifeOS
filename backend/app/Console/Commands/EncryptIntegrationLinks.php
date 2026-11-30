@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\IntegrationLink;
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -36,22 +37,11 @@ class EncryptIntegrationLinks extends Command
         foreach ($pending()->distinct()->orderBy('user_id')->pluck('user_id') as $userId) {
             $users++;
             do {
-                $batch = DB::transaction(function () use ($userId) {
-                    User::lockForOrdering((int) $userId);
-                    $links = IntegrationLink::where('user_id', $userId)->where(fn ($q) => self::needsWork($q))->orderBy('id')->limit(self::BATCH)->lockForUpdate()->get();
-                    foreach ($links as $link) {
-                        $link->timestamps = false;   // not a change of content
-                        if ($link->remote_enc_ready) {
-                            // Plain text written back by the previous code (a worker not yet restarted, a code rollback). The encrypted copy is
-                            // the one read; the plain one only has to go.
-                            $link->forceFill(['remote_title' => null, 'remote_url' => null])->saveQuietly();
-                        } else {
-                            $link->setRemoteContent($link->remote_title, $link->remote_url)->saveQuietly();
-                        }
-                    }
-
-                    return $links->count();
-                });
+                try {
+                    $batch = $this->batch((int) $userId);
+                } catch (ModelNotFoundException) {
+                    break;   // the user was deleted meanwhile, and their links with them
+                }
                 $moved += $batch;
             } while ($batch === self::BATCH);
         }
@@ -59,6 +49,27 @@ class EncryptIntegrationLinks extends Command
         $this->info("Encrypted {$moved} link(s) of {$users} user(s); {$left} left in plain text.");
 
         return $left === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** One transaction: the user row, then at most BATCH of their links that still need work, FOR UPDATE in id order. */
+    private function batch(int $userId): int
+    {
+        return DB::transaction(function () use ($userId) {
+            User::lockForOrdering((int) $userId);
+            $links = IntegrationLink::where('user_id', $userId)->where(fn ($q) => self::needsWork($q))->orderBy('id')->limit(self::BATCH)->lockForUpdate()->get();
+            foreach ($links as $link) {
+                $link->timestamps = false;   // not a change of content
+                if ($link->remote_enc_ready) {
+                    // Plain text written back by the previous code (a worker not yet restarted, a code rollback). The encrypted copy is
+                    // the one read; the plain one only has to go.
+                    $link->forceFill(['remote_title' => null, 'remote_url' => null])->saveQuietly();
+                } else {
+                    $link->setRemoteContent($link->remote_title, $link->remote_url)->saveQuietly();
+                }
+            }
+
+            return $links->count();
+        });
     }
 
     /** Not moved yet, or moved but holding plain text again. */

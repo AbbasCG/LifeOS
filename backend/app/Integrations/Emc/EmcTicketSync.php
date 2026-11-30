@@ -38,7 +38,9 @@ class EmcTicketSync
             return 'stale';
         }
         $firstSight = $link === null;
-        $link ??= new IntegrationLink(['user_id' => $user->id, 'source' => self::SOURCE, 'account_key' => $account, 'external_id' => $event->externalId]);
+        // A V1 event belongs to no V2 assignment cycle, like every link that existed before V2.
+        $link ??= new IntegrationLink(['user_id' => $user->id, 'source' => self::SOURCE, 'account_key' => $account, 'external_id' => $event->externalId,
+            'assignment_id' => 'v1:legacy', 'task_assignment_id' => 'v1:legacy']);
         $previous = $firstSight ? null : $this->remote($link);
         $task = $link->task_id ? Task::where('user_id', $user->id)->whereKey($link->task_id)->lockForUpdate()->first() : null;
         $outcome = 'recorded';
