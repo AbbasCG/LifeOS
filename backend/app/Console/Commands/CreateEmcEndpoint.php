@@ -3,11 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Integrations\Emc\EmcWebhookHandler;
+use App\Integrations\Identity\OwnerRefs;
 use App\Integrations\Webhooks\WebhookEndpointService;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use Illuminate\Console\Command;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 class CreateEmcEndpoint extends Command
 {
@@ -17,9 +19,9 @@ class CreateEmcEndpoint extends Command
         {--name= : label shown to administrators}
         {--force : skip the confirmation in production}';
 
-    protected $description = 'Create the signed webhook endpoint that EMC sends one LifeOS user\'s ticket events to (require_event_id on). Prints the secret once.';
+    protected $description = 'Create the signed webhook endpoint that EMC sends one LifeOS user\'s ticket events to (require_event_id on). Prints the secret once. Also creates the connection\'s owner_ref if it has none (an existing one is kept).';
 
-    public function handle(WebhookEndpointService $endpoints): int
+    public function handle(WebhookEndpointService $endpoints, OwnerRefs $ownerRefs): int
     {
         $account = (string) $this->option('account');
         if (! preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $account)) {
@@ -46,7 +48,13 @@ class CreateEmcEndpoint extends Command
         }
         $name = (string) ($this->option('name') ?: "EMC ({$account})");
         try {
-            ['endpoint' => $endpoint, 'secret' => $secret] = $endpoints->create(EmcWebhookHandler::PROVIDER, $user, $name, requireEventId: true, accountKey: $account);
+            // The endpoint and the connection's identity together. A replaced endpoint finds the owner_ref of the same account and keeps it.
+            ['endpoint' => $endpoint, 'secret' => $secret] = DB::transaction(function () use ($endpoints, $ownerRefs, $user, $name, $account) {
+                $created = $endpoints->create(EmcWebhookHandler::PROVIDER, $user, $name, requireEventId: true, accountKey: $account);
+                $ownerRefs->ensure($user, EmcWebhookHandler::PROVIDER, $account);
+
+                return $created;
+            });
         } catch (UniqueConstraintViolationException) {
             $this->error('Another process created this endpoint at the same time; nothing more was created.');
 
