@@ -171,7 +171,7 @@ class EmcWebhookTest extends TestCase
         foreach ($unsafe as $id => $url) {
             $this->deliver($this->event('ticket.assigned', 1, ['external_id' => $id, 'url' => $url]))->assertStatus(202);
             $this->assertSame("EMC ticket {$id}", Task::where('source_ref', "emc:default:{$id}")->value('description'), $url);
-            $this->assertNull(IntegrationLink::where('external_id', $id)->value('remote_url'));
+            $this->assertNull(IntegrationLink::where('external_id', $id)->first()->remoteUrl());
         }
     }
 
@@ -179,7 +179,8 @@ class EmcWebhookTest extends TestCase
     {
         foreach (['T-1' => 'https://emc.example.com/tickets/T-1', 'T-2' => 'https://EMC.Example.com/tickets/T-2', 'T-3' => 'https://emc.example.com:443/tickets/T-3'] as $id => $url) {
             $this->deliver($this->event('ticket.assigned', 1, ['external_id' => $id, 'url' => $url]))->assertStatus(202);
-            $this->assertSame($url, IntegrationLink::where('external_id', $id)->value('remote_url'), $url);
+            $this->assertSame($url, IntegrationLink::where('external_id', $id)->first()->remoteUrl(), $url);
+            $this->assertNull(IntegrationLink::where('external_id', $id)->value('remote_url'), 'EMC\'s link is stored encrypted, not in plain text');
             $this->assertSame("EMC ticket {$id}: {$url}", Task::where('source_ref', "emc:default:{$id}")->value('description'));
         }
     }
@@ -191,7 +192,7 @@ class EmcWebhookTest extends TestCase
             $id = "T-none-{$i}";
             $this->deliver($this->event('ticket.assigned', 1, ['external_id' => $id, 'url' => 'https://emc.example.com/tickets/'.$id]))->assertStatus(202);
             $this->assertSame("EMC ticket {$id}", Task::where('source_ref', "emc:default:{$id}")->value('description'));
-            $this->assertNull(IntegrationLink::where('external_id', $id)->value('remote_url'));
+            $this->assertNull(IntegrationLink::where('external_id', $id)->first()->remoteUrl());
         }
     }
 
@@ -273,7 +274,7 @@ class EmcWebhookTest extends TestCase
         $task = $this->task();
         $this->assertSame(['Display: my own title', 'low', true], [$task->title, $task->priority, $task->due_all_day]);
         $this->assertSame('2026-12-10', $task->dueDate('Europe/Amsterdam'));
-        $this->assertSame('EMC renamed it', $this->link()->remote_title, 'what EMC sent is still recorded');
+        $this->assertSame('EMC renamed it', $this->link()->remoteTitle(), 'what EMC sent is still recorded');
 
         // Once the person puts EMC's value back, later updates flow again.
         $this->actingAs($this->user)->patchJson('/api/tasks/'.$task->id, ['title' => 'EMC renamed it'])->assertOk();

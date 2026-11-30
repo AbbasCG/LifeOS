@@ -61,9 +61,9 @@ class EmcTicketSync
 
         $link->fill([
             'webhook_endpoint_id' => $endpoint->id, 'task_id' => $task?->id, 'version' => $event->version, 'last_event_id' => $event->eventId,
-            'remote_state' => $event->state(), 'remote_title' => $event->title, 'remote_priority' => $event->priority, 'remote_due_at' => $event->dueAt,
-            'remote_due_all_day' => $event->dueAllDay, 'remote_url' => $event->url, 'remote_assignee' => $event->assignee, 'synced_at' => now(),
-        ])->save();
+            'remote_state' => $event->state(), 'remote_priority' => $event->priority, 'remote_due_at' => $event->dueAt,
+            'remote_due_all_day' => $event->dueAllDay, 'remote_assignee' => $event->assignee, 'synced_at' => now(),
+        ])->setRemoteContent($event->title, $event->url)->save();
 
         return $outcome;
     }
@@ -139,7 +139,7 @@ class EmcTicketSync
      */
     private function remote(IntegrationLink $link): array
     {
-        return ['title' => $link->remote_title, 'priority' => $link->remote_priority, 'due_at' => $link->remote_due_at, 'due_all_day' => (bool) $link->remote_due_all_day];
+        return ['title' => (string) $link->remoteTitle(), 'priority' => $link->remote_priority, 'due_at' => $link->remote_due_at, 'due_all_day' => (bool) $link->remote_due_all_day];
     }
 
     public static function sourceRef(string $account, string $externalId): string
