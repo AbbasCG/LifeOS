@@ -84,6 +84,13 @@ return new class extends Migration
     public function down(): void
     {
         if (Schema::hasColumn('integration_links', 'remote_enc_ready')) {
+            // Refuse before writing anything: a link with no state, priority or title to put back cannot live in the previous schema.
+            $empty = DB::table('integration_links')->where(fn ($q) => $q->whereNull('remote_state')->orWhereNull('remote_priority')
+                ->orWhere(fn ($q) => $q->where('remote_enc_ready', true)->whereNull('remote_title_enc'))
+                ->orWhere(fn ($q) => $q->where('remote_enc_ready', false)->whereNull('remote_title')))->count();
+            if ($empty > 0) {
+                throw new RuntimeException("{$empty} integration link(s) have no title, state or priority to put back (first seen through a V2 event); the previous schema cannot hold them. Restore the backup instead.");
+            }
             // Put the EMC copy back where the previous code reads it before the encrypted columns go.
             $plain = fn (?string $encrypted): ?string => $encrypted === null ? null : Crypt::decryptString($encrypted);
             DB::table('integration_links')->where('remote_enc_ready', true)->orderBy('id')->chunkById(200, function ($links) use ($plain) {
@@ -91,10 +98,6 @@ return new class extends Migration
                     DB::table('integration_links')->where('id', $link->id)->update(['remote_title' => $plain($link->remote_title_enc), 'remote_url' => $plain($link->remote_url_enc)]);
                 }
             });
-            $empty = DB::table('integration_links')->where(fn ($q) => $q->whereNull('remote_title')->orWhereNull('remote_state')->orWhereNull('remote_priority'))->count();
-            if ($empty > 0) {
-                throw new RuntimeException("{$empty} integration link(s) have no plain title, state or priority (first seen through a V2 event); the previous schema cannot hold them. Restore the backup instead.");
-            }
             Schema::table('integration_links', function (Blueprint $table) {
                 $table->string('remote_state', 20)->nullable(false)->change();
                 $table->string('remote_title', 500)->nullable(false)->change();

@@ -124,6 +124,8 @@ class EmcV2DataFoundationTest extends TestCase
     public function test_rolling_back_refuses_while_a_link_has_no_plain_title_state_or_priority_to_put_back(): void
     {
         $user = User::factory()->create();
+        $encrypted = $this->legacyLink($user, 'ops:7a');
+        $encrypted->setRemoteContent('Stays encrypted', null)->save();
         $this->legacyLink($user, 'ops:7', ['remote_title' => null, 'remote_state' => null, 'remote_priority' => null]);
 
         try {
@@ -133,6 +135,7 @@ class EmcV2DataFoundationTest extends TestCase
             $this->assertStringContainsString('Restore the backup', $e->getMessage());
         }
         $this->assertTrue(Schema::hasColumn('integration_links', 'remote_enc_ready'), 'nothing was dropped');
+        $this->assertNull(DB::table('integration_links')->where('id', $encrypted->id)->value('remote_title'), 'nothing was decrypted back before the refusal');
     }
 
     // ---- the encrypted EMC copy ---------------------------------------------------------------------------------------------------------
@@ -157,6 +160,20 @@ class EmcV2DataFoundationTest extends TestCase
             $this->assertStringNotContainsString($secret, $raw, 'no EMC content in the stored row');
         }
         $this->assertNull(DB::table('integration_links')->where('id', $link->id)->value('remote_title'));
+    }
+
+    public function test_neither_emc_content_nor_owner_ref_leaves_through_serialisation(): void
+    {
+        $user = User::factory()->create();
+        $link = $this->legacyLink($user, 'ops:12');
+        $link->setRemoteContent('Hidden title', 'https://emc.example.com/hidden')->save();
+        $ref = app(OwnerRefs::class)->ensure($user, 'emc', 'default');
+
+        $json = $link->fresh()->toJson().json_encode($ref->fresh()->toArray());
+
+        foreach (['Hidden title', 'emc.example.com/hidden', 'Title of ops:12', $ref->owner_ref] as $secret) {
+            $this->assertStringNotContainsString($secret, $json);
+        }
     }
 
     public function test_an_intended_null_is_read_as_null_and_never_falls_back_to_the_plain_column(): void
@@ -246,9 +263,11 @@ class EmcV2DataFoundationTest extends TestCase
         // A plain value left behind (e.g. written by the previous code during a rollout) is older than the encrypted one.
         DB::table('integration_links')->where('id', $link->id)->update(['remote_title' => 'Older plain title']);
 
-        $this->artisan('lifeos:integrations:encrypt-links')->assertSuccessful();
+        $this->artisan('lifeos:integrations:encrypt-links --dry-run')->expectsOutput('1 link(s) of 1 user(s) still hold plain text.')->assertSuccessful();
+        $this->artisan('lifeos:integrations:encrypt-links')->expectsOutputToContain('0 left in plain text')->assertSuccessful();
 
         $this->assertSame('Newer from EMC', $link->fresh()->remoteTitle());
+        $this->assertNull(DB::table('integration_links')->where('id', $link->id)->value('remote_title'), 'the plain text the previous code wrote back is cleared');
     }
 
     public function test_the_dry_run_counts_without_changing_or_printing_content(): void

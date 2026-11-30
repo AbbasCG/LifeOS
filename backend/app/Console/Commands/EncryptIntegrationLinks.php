@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  *
  * User by user, in transactions of at most 200 links: the user row first (the same lock an EMC event takes, so the two never interleave),
  * then that user's not-yet-moved links FOR UPDATE in id order. A link an EMC event already wrote encrypted (remote_enc_ready) is skipped, so
- * an older plain value can never overwrite a newer one. Safe to stop and run again: it only ever picks links that are not moved yet, and
+ * an older plain value can never overwrite a newer one; plain text the previous code wrote back on such a link is only cleared. Safe to stop and run again: it only ever picks links that are not moved yet, and
  * moving one twice is impossible. Prints counts only, never content.
  */
 class EncryptIntegrationLinks extends Command
@@ -25,7 +25,7 @@ class EncryptIntegrationLinks extends Command
 
     public function handle(): int
     {
-        $pending = fn () => IntegrationLink::where('remote_enc_ready', false);
+        $pending = fn () => IntegrationLink::where(fn ($q) => self::needsWork($q));
         if ($this->option('dry-run')) {
             $this->info(sprintf('%d link(s) of %d user(s) still hold plain text.', $pending()->count(), $pending()->distinct()->count('user_id')));
 
@@ -38,10 +38,16 @@ class EncryptIntegrationLinks extends Command
             do {
                 $batch = DB::transaction(function () use ($userId) {
                     User::lockForOrdering((int) $userId);
-                    $links = IntegrationLink::where('user_id', $userId)->where('remote_enc_ready', false)->orderBy('id')->limit(self::BATCH)->lockForUpdate()->get();
+                    $links = IntegrationLink::where('user_id', $userId)->where(fn ($q) => self::needsWork($q))->orderBy('id')->limit(self::BATCH)->lockForUpdate()->get();
                     foreach ($links as $link) {
                         $link->timestamps = false;   // not a change of content
-                        $link->setRemoteContent($link->remote_title, $link->remote_url)->saveQuietly();
+                        if ($link->remote_enc_ready) {
+                            // Plain text written back by the previous code (a worker not yet restarted, a code rollback). The encrypted copy is
+                            // the one read; the plain one only has to go.
+                            $link->forceFill(['remote_title' => null, 'remote_url' => null])->saveQuietly();
+                        } else {
+                            $link->setRemoteContent($link->remote_title, $link->remote_url)->saveQuietly();
+                        }
                     }
 
                     return $links->count();
@@ -53,5 +59,12 @@ class EncryptIntegrationLinks extends Command
         $this->info("Encrypted {$moved} link(s) of {$users} user(s); {$left} left in plain text.");
 
         return $left === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** Not moved yet, or moved but holding plain text again. */
+    private static function needsWork($query): void
+    {
+        $query->where('remote_enc_ready', false)
+            ->orWhere(fn ($q) => $q->where('remote_enc_ready', true)->where(fn ($q) => $q->whereNotNull('remote_title')->orWhereNotNull('remote_url')));
     }
 }

@@ -18,6 +18,9 @@ class IntegrationLink extends Model
 {
     protected $guarded = ['id'];
 
+    /** EMC's content never leaves through serialisation (the encrypted cast would decrypt it). */
+    protected $hidden = ['remote_title', 'remote_url', 'remote_title_enc', 'remote_url_enc'];
+
     protected function casts(): array
     {
         return [

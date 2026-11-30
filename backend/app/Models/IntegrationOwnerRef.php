@@ -15,6 +15,9 @@ class IntegrationOwnerRef extends Model
 
     protected $guarded = ['id'];
 
+    /** Returned only by the signed Ping (PR-3), never through serialisation. */
+    protected $hidden = ['owner_ref'];
+
     protected function casts(): array
     {
         return ['created_at' => 'immutable_datetime'];
