@@ -51,6 +51,8 @@ class CreateEmcEndpoint extends Command
             // The endpoint and the connection's identity together. A replaced endpoint finds the owner_ref of the same account and keeps it.
             ['endpoint' => $endpoint, 'secret' => $secret] = DB::transaction(function () use ($endpoints, $ownerRefs, $user, $name, $account) {
                 $created = $endpoints->create(EmcWebhookHandler::PROVIDER, $user, $name, requireEventId: true, accountKey: $account);
+                // EMC endpoints are created on the V2 contract only (signature v2, ticket.sync); V1 stays for endpoints that already exist.
+                $created['endpoint']->forceFill(['min_signature_version' => 2, 'min_schema_version' => 2])->save();
                 $ownerRefs->ensure($user, EmcWebhookHandler::PROVIDER, $account);
 
                 return $created;
@@ -60,7 +62,7 @@ class CreateEmcEndpoint extends Command
 
             return self::FAILURE;
         }
-        $this->info("EMC endpoint created for {$user->email}, account \"{$account}\" (signed event_id required).");
+        $this->info("EMC endpoint created for {$user->email}, account \"{$account}\" (V2 contract: signature v2, signed event_id required).");
         $this->line('URL:    '.rtrim((string) config('app.url'), '/').'/api/webhooks/'.$endpoint->public_id);
         $this->line('Secret: '.$secret);
         $this->warn('The secret is shown only this once. Give it to EMC through a secure channel; it is stored encrypted and cannot be read back.');
