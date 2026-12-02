@@ -39,10 +39,43 @@ class WebhookEndpointService
         return $secret;
     }
 
-    /** Delete deliveries (and their stored payloads) older than the retention period. */
+    /**
+     * Delete deliveries (and their stored payloads) older than the retention period: retention_days, or for a provider listed in
+     * retention_days_by_provider its own period, applied to that provider's V2 endpoints only (min_schema_version >= 2).
+     */
     public function prune(): int
     {
-        return WebhookDelivery::where('received_at', '<', now()->subDays((int) config('integrations.webhooks.retention_days', 7)))->delete();
+        $v2 = fn (string $provider) => WebhookEndpoint::select('id')->where('provider_key', $provider)->where('min_schema_version', '>=', 2);
+        $own = (array) config('integrations.webhooks.retention_days_by_provider', []);
+        $deleted = WebhookDelivery::where('received_at', '<', now()->subDays((int) config('integrations.webhooks.retention_days', 7)))
+            ->when($own !== [], fn ($q) => $q->whereNotIn('webhook_endpoint_id', WebhookEndpoint::select('id')
+                ->whereIn('provider_key', array_map('strval', array_keys($own)))->where('min_schema_version', '>=', 2)))
+            ->delete();
+        foreach ($own as $provider => $days) {
+            $deleted += WebhookDelivery::where('received_at', '<', now()->subDays((int) $days))->whereIn('webhook_endpoint_id', $v2((string) $provider))->delete();
+        }
+
+        return $deleted;
+    }
+
+    /**
+     * Empty the stored payload of failed deliveries older than failed_payload_days_by_provider (V2 endpoints of that provider only), in
+     * batches. The row stays (its status is still reported); the payload can no longer be retried, the sender sends the event again.
+     */
+    public function purgeFailedPayloads(int $batch = 500): int
+    {
+        $purged = 0;
+        foreach ((array) config('integrations.webhooks.failed_payload_days_by_provider', []) as $provider => $days) {
+            $endpoints = WebhookEndpoint::select('id')->where('provider_key', (string) $provider)->where('min_schema_version', '>=', 2);
+            do {
+                $ids = WebhookDelivery::whereIn('webhook_endpoint_id', $endpoints)->where('status', 'failed')->whereNotNull('payload')
+                    ->where('received_at', '<', now()->subDays((int) $days))->orderBy('id')->limit($batch)->pluck('id');
+                $count = $ids->isEmpty() ? 0 : WebhookDelivery::whereIn('id', $ids)->where('status', 'failed')->update(['payload' => null]);
+                $purged += $count;
+            } while ($ids->count() === $batch);
+        }
+
+        return $purged;
     }
 
     private static function newSecret(): string
