@@ -24,8 +24,9 @@ use Tests\TestCase;
  * EMC × LifeOS V2, PR-3: the V2 transport (contract sections 1.1, 3.2, 3.4, 6, 7, 10) against the shared vectors file
  * (tests/Fixtures/emc/signature-vectors.json, the same bytes EMC tests against) and the transport rule cases RC1-RC17 and RC23.
  *
- * The clock is the vectors' timestamp (2026-11-26T12:00:00Z). ticket.sync itself is applied by PR-4: until then an event on a V2 endpoint is
- * accepted (202) and fails with schema_unsupported, which the Delivery Status API reports. RC18-RC22 and RC24 belong to PR-4.
+ * The clock is the vectors' timestamp (2026-11-26T12:00:00Z). ticket.sync itself is applied by PR-4: until then a schema_version 2 event on a
+ * V2 endpoint is accepted (202) and fails as temporary_failure, keeping its payload for a later run (a V1 body fails as schema_unsupported).
+ * RC18-RC22 and RC24 belong to PR-4.
  */
 class EmcV2TransportTest extends TestCase
 {
@@ -354,6 +355,8 @@ class EmcV2TransportTest extends TestCase
     public function test_rc14_rc15_the_same_bytes_again_are_a_duplicate_and_other_bytes_under_the_same_event_id_are_a_conflict(): void
     {
         $this->sendVector(1)->assertStatus(202)->assertExactJson(['status' => 'accepted']);
+        // As it will be once ticket.sync is applied (PR-4): processed. A processed delivery is never run again.
+        WebhookDelivery::sole()->forceFill(['status' => 'processed', 'error_code' => null, 'outcome' => 'applied', 'payload' => null])->save();
         $row = WebhookDelivery::sole()->only(['payload_sha256', 'status', 'error_code', 'attempts']);
 
         $this->travel(5)->seconds();
@@ -383,7 +386,7 @@ class EmcV2TransportTest extends TestCase
 
         $response->assertExactJson([
             'event_id' => 'evt_01JDV2SYNC0001', 'status' => 'failed', 'result' => null, 'event_version' => null, 'applied_version' => null,
-            'error_code' => 'schema_unsupported', 'attempts' => 1, 'received_at' => '2026-11-26T12:00:00Z', 'processed_at' => '2026-11-26T12:00:00Z',
+            'error_code' => 'temporary_failure', 'attempts' => 1, 'received_at' => '2026-11-26T12:00:00Z', 'processed_at' => '2026-11-26T12:00:00Z',
             'retained_until' => '2026-12-26T12:00:00Z',
         ]);
         foreach (['Replace the meeting-room display', 'edumc.nl', 'payload', 'last_error', 'outcome', 'assignment'] as $secret) {
@@ -447,6 +450,25 @@ class EmcV2TransportTest extends TestCase
 
         $this->travel(61)->seconds();
         $this->signed('POST', $this->base(), 'evt_01JDV2SYNC0001', $this->vector(1)['body'])->assertStatus(202);
+    }
+
+    public function test_unsigned_requests_to_a_known_public_id_do_not_use_up_the_senders_ping_and_status_budget(): void
+    {
+        foreach (range(1, 25) as $i) {
+            $this->send('POST', $this->base().'/ping', '{}', ['Content-Type' => 'application/json', 'X-LifeOS-Timestamp' => '1795694400', 'X-LifeOS-Delivery' => 'p'.$i, 'X-LifeOS-Signature' => 'v2='.str_repeat('0', 64)])->assertStatus(401);
+        }
+        $this->travel(61)->seconds();   // the bad-signature limit (30 a minute per address) is not the sender's either
+        $this->signed('POST', $this->base().'/ping', 'ping_real', '{"schema_version":2,"ping_id":"ping_real"}')->assertOk();
+        $this->signed('GET', $this->base().'/deliveries/evt_x', 'req_real', '')->assertStatus(404)->assertExactJson(['status' => 'not_found']);
+    }
+
+    public function test_a_schema_version_2_event_before_pr4_keeps_its_payload_and_is_requeued_by_a_redelivery(): void
+    {
+        $this->sendVector(1)->assertStatus(202);
+        $delivery = WebhookDelivery::sole();
+        $this->assertSame(['failed', 'temporary_failure', true], [$delivery->status, $delivery->error_code, $delivery->payload !== null]);
+
+        $this->signed('POST', $this->base(), 'evt_01JDV2SYNC0001', $this->vector(1)['body'])->assertStatus(202)->assertExactJson(['status' => 'requeued']);
     }
 
     public function test_ping_is_limited_to_ten_and_status_to_sixty_a_minute_per_endpoint_with_retry_after(): void

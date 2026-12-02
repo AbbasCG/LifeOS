@@ -41,11 +41,14 @@ class EmcWebhookHandler implements WebhookHandler
             throw new PermanentWebhookException('The endpoint owner no longer exists.', 'owner_missing');
         }
         if ($endpoint->isEmcV2()) {
-            // A V2 endpoint accepts only schema_version 2 (ticket.sync). A V1 body can never apply here; ticket.sync itself is applied by the
-            // V2 parser (PR-4), and no V2 endpoint exists before it ships.
+            // A V2 endpoint accepts only schema_version 2 (ticket.sync): a V1 body can never apply here (schema_unsupported, permanent).
+            // ticket.sync itself is applied by the V2 parser (PR-4). Until then it fails as temporary_failure, which keeps the payload so a
+            // redelivery or lifeos:webhooks:retry processes it once PR-4 is deployed: an endpoint created early loses nothing.
             $body = json_decode($delivery->payload, true, 64);
-            $version = is_array($body) ? ($body['schema_version'] ?? null) : null;
-            throw new PermanentWebhookException($version === 2 ? 'ticket.sync is not applied yet.' : 'Only schema_version 2 is accepted on this endpoint.', 'schema_unsupported');
+            if (is_array($body) && ($body['schema_version'] ?? null) === 2) {
+                throw new PermanentWebhookException('ticket.sync is not applied yet.', 'temporary_failure');
+            }
+            throw new PermanentWebhookException('Only schema_version 2 is accepted on this endpoint.', 'schema_unsupported');
         }
         $event = EmcTicketEvent::fromJson($delivery->payload, $delivery->delivery_id, $owner->timezone());
         $outcome = $this->sync->apply($endpoint, $event);

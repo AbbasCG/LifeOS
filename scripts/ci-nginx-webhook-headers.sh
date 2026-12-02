@@ -115,7 +115,7 @@ EVENT='{"schema_version":2,"event_id":"evt_ci_1","type":"ticket.sync"}'
 ESIG=$(sign POST "/api/webhooks/$PUBLIC_ID" evt_ci_1 "$EVENT" "$TS")
 EH=(-H 'Content-Type: application/json' -H "X-LifeOS-Timestamp: $TS" -H 'X-LifeOS-Delivery: evt_ci_1' -H "X-LifeOS-Signature: $ESIG")
 expect 'signed event' '202 accepted' -X POST "$BASE" "${EH[@]}" --data-binary "$EVENT"
-expect 'the same event again' '202 duplicate' -X POST "$BASE" "${EH[@]}" --data-binary "$EVENT"
+expect 'the same event again (ticket.sync waits for PR-4, so it is requeued)' '202 requeued' -X POST "$BASE" "${EH[@]}" --data-binary "$EVENT"
 expect 'its status' '200 "status":"failed"' "$BASE/deliveries/evt_ci_1" -H "X-LifeOS-Timestamp: $TS" -H 'X-LifeOS-Delivery: req_ci_2' -H "X-LifeOS-Signature: $(sign GET "/api/webhooks/$PUBLIC_ID/deliveries/evt_ci_1" req_ci_2 '' "$TS")"
 
 if [ "$FAILED" != 0 ]; then

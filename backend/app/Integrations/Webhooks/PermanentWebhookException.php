@@ -9,11 +9,12 @@ use RuntimeException;
  * failed at once instead of being tried again with backoff. Any other exception is treated as temporary.
  *
  * $errorCode is the public reason recorded with the failure (V2 contract 7.5): invalid_payload (the default), schema_unsupported,
- * unknown_priority, owner_missing, or internal_error for a setup problem on the LifeOS side. Never put payload content in it.
+ * unknown_priority, owner_missing, internal_error for a setup problem on the LifeOS side, or temporary_failure for an event this version
+ * cannot apply yet (it stays retryable). Never put payload content in it.
  */
 class PermanentWebhookException extends RuntimeException
 {
-    public const CODES = ['invalid_payload', 'schema_unsupported', 'unknown_priority', 'owner_missing', 'internal_error'];
+    public const CODES = ['invalid_payload', 'schema_unsupported', 'unknown_priority', 'owner_missing', 'internal_error', 'temporary_failure'];
 
     public function __construct(string $message, public readonly string $errorCode = 'invalid_payload')
     {

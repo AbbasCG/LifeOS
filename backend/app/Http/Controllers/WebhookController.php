@@ -15,6 +15,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Public receiver for signed webhooks (no session, no CSRF: authenticity comes from the HMAC). Order matters:
@@ -129,6 +130,9 @@ class WebhookController extends Controller
         if ($error) {
             return $error;
         }
+        if ($limited = self::perEndpointLimit('wh-ping:'.$endpoint->id, 10)) {
+            return $limited;
+        }
         $body = json_decode($raw, true, 4);
         $pingId = (string) $request->headers->get('X-LifeOS-Delivery');
         if (! is_array($body) || ($body['schema_version'] ?? null) !== 2 || ($body['ping_id'] ?? null) !== $pingId) {
@@ -166,6 +170,9 @@ class WebhookController extends Controller
         if ($error) {
             return $error;
         }
+        if ($limited = self::perEndpointLimit('wh-status:'.$endpoint->id, 60)) {
+            return $limited;
+        }
         $days = WebhookEndpointService::retentionDays($endpoint);
         $delivery = WebhookDelivery::where('webhook_endpoint_id', $endpoint->id)->where('delivery_id', $eventId)->first();
         if (! $delivery || $delivery->received_at->lt(now()->subDays($days))) {
@@ -173,6 +180,17 @@ class WebhookController extends Controller
         }
 
         return response()->json(DeliveryStatus::of($delivery, $days));
+    }
+
+    /** The per-endpoint limit of a signed Ping or status request (V2 contract 1.1, 7.7): 429 with Retry-After once used up this minute. */
+    private static function perEndpointLimit(string $key, int $perMinute): ?JsonResponse
+    {
+        if (RateLimiter::tooManyAttempts($key, $perMinute)) {
+            return response()->json(['message' => 'Too Many Attempts.'], 429)->header('Retry-After', (string) max(1, RateLimiter::availableIn($key)));
+        }
+        RateLimiter::hit($key, 60);
+
+        return null;
     }
 
     /** The enabled endpoint with this public id, whatever its letter case (only a V2 endpoint is then held to the canonical form). */
