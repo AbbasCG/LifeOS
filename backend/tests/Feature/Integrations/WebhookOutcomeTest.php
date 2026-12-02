@@ -96,6 +96,7 @@ class WebhookOutcomeTest extends TestCase
                 match ($this->mode[0]) {
                     'permanent' => throw new PermanentWebhookException('Unknown priority.', 'unknown_priority'),
                     'plain-permanent' => throw new PermanentWebhookException('Bad.'),
+                    'unknown-code' => throw new PermanentWebhookException('Bad.', 'made_up'),
                     'temporary' => throw new RuntimeException('database busy'),
                     default => $delivery->forceFill(['outcome' => 'applied', 'event_version' => 4, 'applied_version' => 4]),
                 };
@@ -112,6 +113,8 @@ class WebhookOutcomeTest extends TestCase
         $this->assertSame(['status' => 'failed', 'outcome' => null, 'error_code' => 'unknown_priority', 'applied_version' => null], $run('d1'));
         $mode[0] = 'plain-permanent';
         $this->assertSame('invalid_payload', $run('d2')['error_code'], 'a permanent failure without its own code');
+        $mode[0] = 'unknown-code';
+        $this->assertSame('internal_error', $run('d2b')['error_code'], 'a code outside the documented list');
         $mode[0] = 'temporary';
         $this->assertSame('temporary_failure', $run('d3')['error_code']);
         $mode[0] = 'ok';

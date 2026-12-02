@@ -175,8 +175,16 @@ class EmcV2TransportTest extends TestCase
     {
         $before = $this->rowCounts();
         $lastDelivery = $this->endpoint->last_delivery_at;
+        $writes = [];
+        DB::listen(function ($query) use (&$writes) {
+            // Only the rate limiter's counter may be written (the cache table when the cache store is the database).
+            if (preg_match('/^\s*(insert|update|delete)\b/i', $query->sql) && ! preg_match('/\b(cache|cache_locks)\b/', $query->sql)) {
+                $writes[] = $query->sql;
+            }
+        });
 
         $response = $this->sendVector(2)->assertOk();
+        $this->assertSame([], $writes, 'the Ping wrote to the database');
 
         $ownerRef = IntegrationOwnerRef::where('user_id', $this->user->id)->value('owner_ref');
         $response->assertExactJson([
@@ -239,6 +247,27 @@ class EmcV2TransportTest extends TestCase
         $this->sendVector(2)->assertStatus(404)->assertExactJson(['error' => 'endpoint_unavailable']);
     }
 
+    public function test_an_emc_endpoint_still_on_v1_has_no_ping_or_status(): void
+    {
+        $v1 = app(WebhookEndpointService::class)->create('emc', $this->user, 'EMC v1', requireEventId: true, accountKey: 'v1')['endpoint'];
+
+        $this->signed('POST', '/api/webhooks/'.$v1->public_id.'/ping', 'ping_1', '{"schema_version":2,"ping_id":"ping_1"}')->assertStatus(404)->assertExactJson(['error' => 'endpoint_unavailable']);
+        $this->signed('GET', '/api/webhooks/'.$v1->public_id.'/deliveries/evt_1', 'req_1', '')->assertStatus(404)->assertExactJson(['error' => 'endpoint_unavailable']);
+    }
+
+    public function test_an_endpoint_that_requires_signature_v2_refuses_a_v1_signature_whatever_its_schema(): void
+    {
+        ['endpoint' => $generic, 'secret' => $secret] = app(WebhookEndpointService::class)->create('n8n', $this->user, 'n8n');
+        $body = '{"event_id":"e1"}';
+        $ts = now()->getTimestamp();
+        $send = fn () => $this->send('POST', '/api/webhooks/'.$generic->public_id, $body, ['Content-Type' => 'application/json', 'X-LifeOS-Timestamp' => (string) $ts, 'X-LifeOS-Delivery' => 'e1', 'X-LifeOS-Signature' => WebhookVerifier::sign($secret, $ts, $body)]);
+
+        $generic->forceFill(['min_signature_version' => 2])->save();
+        $send()->assertStatus(401);
+        $generic->forceFill(['min_signature_version' => 1])->save();
+        $send()->assertStatus(202);
+    }
+
     // ---- clock, paths, methods, headers (RC1-RC12, RC16, RC17) ----------------------------------------------------------------------
 
     public function test_rc1_rc2_a_timestamp_300_seconds_away_is_accepted_and_301_is_refused_with_the_server_time(): void
@@ -283,11 +312,15 @@ class EmcV2TransportTest extends TestCase
         $this->assertSame([400, ['error' => 'query_not_allowed']], $check($v['path'].'?'));
     }
 
-    public function test_rc6_head_is_refused_on_all_three_paths(): void
+    public function test_rc6_head_is_refused_on_all_three_paths_and_other_methods_on_the_v2_paths(): void
     {
         foreach ([$this->base(), $this->base().'/ping', $this->base().'/deliveries/evt_01JDV2SYNC0001'] as $path) {
             $this->signed('HEAD', $path, 'req_head', '')->assertStatus(405);
         }
+        $this->call('OPTIONS', $this->base().'/ping')->assertStatus(405)->assertHeader('Allow', 'POST');
+        $this->call('OPTIONS', $this->base().'/deliveries/evt_1')->assertStatus(405)->assertHeader('Allow', 'GET');
+        $this->call('PUT', $this->base().'/ping')->assertStatus(405);
+        $this->call('DELETE', $this->base().'/deliveries/evt_1')->assertStatus(405);
     }
 
     public function test_rc7_rc8_a_get_with_a_body_and_any_query_string_are_refused(): void
@@ -374,6 +407,11 @@ class EmcV2TransportTest extends TestCase
 
         WebhookDelivery::sole()->forceFill(['error_code' => 'temporary_failure', 'payload' => $this->vector(7)['body']])->save();
         $this->signed('POST', $this->base(), 'evt_01JDV1LEGACY01', $this->vector(7)['body'])->assertStatus(202)->assertExactJson(['status' => 'requeued']);
+
+        // Once the retention emptied a failed payload it is not run again, even from the same bytes (payload_expired).
+        WebhookDelivery::sole()->forceFill(['status' => 'failed', 'error_code' => 'temporary_failure', 'payload' => null])->save();
+        $this->signed('POST', $this->base(), 'evt_01JDV1LEGACY01', $this->vector(7)['body'])->assertStatus(202)->assertExactJson(['status' => 'duplicate']);
+        $this->assertNull(WebhookDelivery::sole()->payload);
     }
 
     // ---- Delivery Status API ----------------------------------------------------------------------------------------------------------
@@ -428,6 +466,8 @@ class EmcV2TransportTest extends TestCase
 
         $this->signed('GET', $this->base().'/deliveries/evt_of_other', 'req_1', '')->assertStatus(404)->assertExactJson(['status' => 'not_found']);
         $this->signed('GET', $this->base().'/deliveries/evt_old', 'req_2', '')->assertStatus(404)->assertExactJson(['status' => 'not_found']);
+        WebhookDelivery::create(['webhook_endpoint_id' => $this->endpoint->id, 'delivery_id' => 'evt_30_days', 'payload_sha256' => str_repeat('d', 64), 'size' => 2, 'status' => 'processed', 'received_at' => now()->subDays(30)]);
+        $this->signed('GET', $this->base().'/deliveries/evt_30_days', 'req_4', '')->assertOk()->assertJsonPath('retained_until', '2026-11-26T12:00:00Z');
         $this->signed('GET', '/api/webhooks/3e4f5061-7283-4d94-8ea5-f60718293a4b/deliveries/evt_of_other', 'req_3', '')->assertStatus(401);
     }
 

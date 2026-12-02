@@ -89,6 +89,11 @@ class WebhookDeliveryQueue
             // EMC V2 (contract 3.4): only a temporary or unclassified failure, or one caused by a disabled endpoint, is worth another run.
             return "it failed permanently ({$delivery->error_code})";
         }
+        if ($delivery->status === 'failed' && $delivery->endpoint?->isEmcV2() && $delivery->size > 0 && $delivery->payload === null) {
+            // EMC V2 (contract 7.5, payload_expired): once the retention emptied a failed payload it is not run again, even from redelivered
+            // bytes; the sender sends the current snapshot under a new event_id instead.
+            return 'the payload expired';
+        }
         if ($rawBody !== null && ! hash_equals($delivery->payload_sha256, hash('sha256', $rawBody))) {
             return 'the redelivered body differs from the recorded one';
         }

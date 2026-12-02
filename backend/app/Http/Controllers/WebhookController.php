@@ -52,7 +52,8 @@ class WebhookController extends Controller
         if ($declared > $max || strlen($raw) > $max) {
             return response()->json(['message' => 'Payload too large.'], 413);
         }
-        if (! $verifier->verify($endpoint, $raw, $request->header('X-LifeOS-Signature'), $request->header('X-LifeOS-Timestamp'))) {
+        // An endpoint that requires signature v2 never accepts a V1 "sha256=" signature (V2 contract 10.4), whatever its schema version.
+        if ((int) $endpoint->min_signature_version >= 2 || ! $verifier->verify($endpoint, $raw, $request->header('X-LifeOS-Signature'), $request->header('X-LifeOS-Timestamp'))) {
             return response()->json(['message' => 'Invalid webhook signature or timestamp.'], 401);
         }
         $deliveryId = trim((string) $request->header('X-LifeOS-Delivery'));
@@ -180,6 +181,12 @@ class WebhookController extends Controller
         }
 
         return response()->json(DeliveryStatus::of($delivery, $days));
+    }
+
+    /** Any method other than the one a V2 path lists (V2 contract 1.1); HEAD on the status path is answered in status(). */
+    public function methodNotAllowed(Request $request): JsonResponse
+    {
+        return response()->json(['message' => 'Method not allowed.'], 405)->header('Allow', (string) $request->route('allow'));
     }
 
     /** The per-endpoint limit of a signed Ping or status request (V2 contract 1.1, 7.7): 429 with Retry-After once used up this minute. */

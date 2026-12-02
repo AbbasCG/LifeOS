@@ -16,8 +16,12 @@ class PermanentWebhookException extends RuntimeException
 {
     public const CODES = ['invalid_payload', 'schema_unsupported', 'unknown_priority', 'owner_missing', 'internal_error', 'temporary_failure'];
 
-    public function __construct(string $message, public readonly string $errorCode = 'invalid_payload')
+    public readonly string $errorCode;
+
+    /** A code outside CODES is recorded as internal_error, so only documented codes ever reach the Delivery Status API. */
+    public function __construct(string $message, string $errorCode = 'invalid_payload')
     {
         parent::__construct($message);
+        $this->errorCode = in_array($errorCode, self::CODES, true) ? $errorCode : 'internal_error';
     }
 }

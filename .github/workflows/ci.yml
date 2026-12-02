@@ -184,14 +184,21 @@ jobs:
   # web server passes them (the PHP test client cannot send real duplicates). Local only: 127.0.0.1, SQLite, test-only secrets.
   nginx-webhooks:
     name: Nginx + PHP-FPM (EMC V2 headers)
-    runs-on: ubuntu-latest
+    # Pinned: php8.3-fpm comes from this release's archive (a later ubuntu-latest may not carry 8.3), and a failing CI stops the deploy.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Nginx and PHP-FPM 8.3
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q nginx php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-xml php8.3-intl php8.3-curl php8.3-bcmath
+          for attempt in 1 2 3; do
+            sudo apt-get update -q && sudo apt-get install -y -q nginx php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-mbstring php8.3-xml php8.3-intl php8.3-curl php8.3-bcmath && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep $((attempt * 10))
+          done
           sudo systemctl stop nginx php8.3-fpm || true
+          # artisan and composer use the same PHP as PHP-FPM
+          sudo update-alternatives --set php /usr/bin/php8.3 || true
+          php -v | head -n 1 | grep -q '^PHP 8\.3\.' || { echo "::error::php is not PHP 8.3"; exit 1; }
       - name: Cache Composer packages
         uses: actions/cache@v4
         with:
