@@ -39,6 +39,12 @@ class WebhookEndpointService
         return $secret;
     }
 
+    /** The previous secret stops verifying now (V2 contract 10.5), e.g. once the sender confirmed the new one through Ping. */
+    public function revokePrevious(WebhookEndpoint $endpoint): void
+    {
+        $endpoint->forceFill(['previous_secret' => null, 'previous_secret_expires_at' => null])->save();
+    }
+
     /**
      * Delete deliveries (and their stored payloads) older than the retention period: retention_days, or for a provider listed in
      * retention_days_by_provider its own period, applied to that provider's V2 endpoints only (min_schema_version >= 2).
@@ -56,6 +62,17 @@ class WebhookEndpointService
         }
 
         return $deleted;
+    }
+
+    /** Days a delivery of this endpoint is kept: its provider's own period for a V2 endpoint, otherwise retention_days. */
+    public static function retentionDays(WebhookEndpoint $endpoint): int
+    {
+        $own = (array) config('integrations.webhooks.retention_days_by_provider', []);
+        if ((int) $endpoint->min_schema_version >= 2 && isset($own[$endpoint->provider_key])) {
+            return (int) $own[$endpoint->provider_key];
+        }
+
+        return (int) config('integrations.webhooks.retention_days', 7);
     }
 
     /**

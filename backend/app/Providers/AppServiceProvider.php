@@ -61,6 +61,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('integrations', fn (Request $request) => [Limit::perMinute(30)->by('int:'.$identity($request)), Limit::perMinute(120)->by('int-ip:'.$request->ip())]);
         // Public webhook receiver: per endpoint+IP and per IP, so one noisy sender cannot starve the others.
         RateLimiter::for('webhooks', fn (Request $request) => [Limit::perMinute(120)->by('wh:'.$request->route('publicId').'|'.$request->ip()), Limit::perMinute(600)->by('wh-ip:'.$request->ip())]);
+        // EMC V2 (contract 1.1): Ping 10 and Delivery Status 60 a minute per endpoint (bad signatures: EmcV2RequestGate). 429 carries Retry-After.
+        RateLimiter::for('webhook-ping', fn (Request $request) => Limit::perMinute(10)->by('wh-ping:'.strtolower((string) $request->route('publicId'))));
+        RateLimiter::for('webhook-status', fn (Request $request) => Limit::perMinute(60)->by('wh-status:'.strtolower((string) $request->route('publicId'))));
         // What's New / discovery writes (seen, postponed, tried, tour progress): generous for real use, bounded against loops.
         RateLimiter::for('discovery', fn (Request $request) => Limit::perMinute(60)->by('disc:'.$identity($request)));
         RateLimiter::for('password-reset', fn (Request $request) => Limit::perMinute(3)->by('reset:'.$request->ip()));

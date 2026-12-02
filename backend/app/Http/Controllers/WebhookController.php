@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Integrations\Webhooks\DeliveryStatus;
+use App\Integrations\Webhooks\EmcV2RequestGate;
 use App\Integrations\Webhooks\WebhookDeliveryQueue;
+use App\Integrations\Webhooks\WebhookEndpointService;
 use App\Integrations\Webhooks\WebhookVerifier;
 use App\Jobs\ProcessWebhookDelivery;
+use App\Models\IntegrationOwnerRef;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -29,11 +33,17 @@ class WebhookController extends Controller
 
     private const EVENT_ID_MESSAGE = 'The signed body must carry an "event_id" equal to the X-LifeOS-Delivery header.';
 
-    public function receive(Request $request, string $publicId, WebhookVerifier $verifier, WebhookDeliveryQueue $queue): JsonResponse
+    public function receive(Request $request, string $publicId, WebhookVerifier $verifier, WebhookDeliveryQueue $queue, EmcV2RequestGate $gate): JsonResponse
     {
+        $endpoint = self::endpoint($publicId);
+        if ($endpoint?->isEmcV2()) {
+            return $this->receiveV2($request, $endpoint, $gate, $queue);
+        }
+        // Every other endpoint: the V1 receiver exactly as before (same lookup, same answers).
         $endpoint = WebhookEndpoint::where('public_id', $publicId)->where('enabled', true)->first();
         if (! $endpoint) {
-            return response()->json(['message' => 'Not found.'], 404);
+            // "error" lets a V2 sender tell a gone endpoint apart (V2 contract 7.6); the V1 "message" is unchanged.
+            return response()->json(['message' => 'Not found.', 'error' => 'endpoint_unavailable'], 404);
         }
         $max = (int) config('integrations.webhooks.max_bytes', 1048576);
         $declared = (int) $request->header('Content-Length', 0);
@@ -70,6 +80,105 @@ class WebhookController extends Controller
         ProcessWebhookDelivery::dispatch($delivery->id);
 
         return response()->json(['status' => 'accepted'], 202);
+    }
+
+    /**
+     * An event to an EMC V2 endpoint: the transport rules (EmcV2RequestGate), then the signed event_id must equal X-LifeOS-Delivery. The
+     * same event_id again: the same bytes are a duplicate (requeued only per section 3.4), other bytes are refused with 409 and change nothing.
+     */
+    private function receiveV2(Request $request, WebhookEndpoint $endpoint, EmcV2RequestGate $gate, WebhookDeliveryQueue $queue): JsonResponse
+    {
+        [$error, , $raw] = $gate->check($request, $endpoint, 'POST', '');
+        if ($error) {
+            return $error;
+        }
+        $deliveryId = (string) $request->headers->get('X-LifeOS-Delivery');
+        if (self::signedEventId($raw) !== $deliveryId) {
+            return response()->json(['message' => self::EVENT_ID_MESSAGE], 400);
+        }
+        try {
+            $delivery = DB::transaction(fn () => WebhookDelivery::create([
+                'webhook_endpoint_id' => $endpoint->id, 'delivery_id' => $deliveryId, 'payload_sha256' => hash('sha256', $raw),
+                'size' => strlen($raw), 'payload' => $raw, 'status' => 'accepted', 'received_at' => now(),
+            ]));
+        } catch (UniqueConstraintViolationException) {
+            $existing = WebhookDelivery::where('webhook_endpoint_id', $endpoint->id)->where('delivery_id', $deliveryId)->first();
+            if ($existing && ! hash_equals($existing->payload_sha256, hash('sha256', $raw))) {
+                return response()->json(['status' => 'conflict', 'error_code' => 'event_id_reused'], 409);
+            }
+
+            return response()->json(['status' => $existing && $queue->requeue($existing, $raw) ? 'requeued' : 'duplicate'], 202);
+        }
+        $endpoint->forceFill(['last_delivery_at' => now()])->save();
+        ProcessWebhookDelivery::dispatch($delivery->id);
+
+        return response()->json(['status' => 'accepted'], 202);
+    }
+
+    /**
+     * Signed Ping (V2 contract, section 6): proves the URL, the secret, the clock and the connection's identity. Writes nothing at all (only
+     * the rate limiter's counter in the cache): no delivery row, no last_delivery_at, no job. Replaying it within the window is harmless.
+     */
+    public function ping(Request $request, string $publicId, EmcV2RequestGate $gate): JsonResponse
+    {
+        $endpoint = self::endpoint($publicId);
+        if (! $endpoint?->isEmcV2()) {
+            return response()->json(['error' => 'endpoint_unavailable'], 404);
+        }
+        [$error, $secret, $raw] = $gate->check($request, $endpoint, 'POST', '/ping');
+        if ($error) {
+            return $error;
+        }
+        $body = json_decode($raw, true, 4);
+        $pingId = (string) $request->headers->get('X-LifeOS-Delivery');
+        if (! is_array($body) || ($body['schema_version'] ?? null) !== 2 || ($body['ping_id'] ?? null) !== $pingId) {
+            return response()->json(['error' => 'invalid_body'], 400);
+        }
+        $ownerRef = IntegrationOwnerRef::where('user_id', $endpoint->user_id)->where('provider_key', $endpoint->provider_key)
+            ->where('account_key', $endpoint->account_key)->value('owner_ref');
+        if (! $endpoint->user_id || ! $ownerRef) {
+            // A connection without an owner or identity cannot be confirmed; created with the endpoint, so this means a broken setup.
+            return response()->json(['error' => 'endpoint_unavailable'], 404);
+        }
+
+        return response()->json([
+            'status' => 'ok', 'ping_id' => $pingId, 'public_id' => $endpoint->public_id, 'account_key' => $endpoint->account_key,
+            'owner_ref' => $ownerRef, 'contract' => ['schema_versions' => [2], 'signature_versions' => ['v2']],
+            'secret' => $secret, 'server_time' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
+        ]);
+    }
+
+    /**
+     * Signed Delivery Status (V2 contract, section 7): what happened to one event of THIS endpoint, so EMC can confirm it. Looked up by the
+     * unique (endpoint, event id) pair only, so one endpoint can never see another's events. Never returns the payload, a title, a link,
+     * last_error or the internal outcome. Older than the retention period, or unknown: 404 not_found (after the signature check).
+     */
+    public function status(Request $request, string $publicId, string $eventId, EmcV2RequestGate $gate): JsonResponse
+    {
+        if ($request->isMethod('HEAD')) {
+            return response()->json(null, 405)->header('Allow', 'GET');
+        }
+        $endpoint = self::endpoint($publicId);
+        if (! $endpoint?->isEmcV2()) {
+            return response()->json(['error' => 'endpoint_unavailable'], 404);
+        }
+        [$error] = $gate->check($request, $endpoint, 'GET', '/deliveries/'.$eventId);
+        if ($error) {
+            return $error;
+        }
+        $days = WebhookEndpointService::retentionDays($endpoint);
+        $delivery = WebhookDelivery::where('webhook_endpoint_id', $endpoint->id)->where('delivery_id', $eventId)->first();
+        if (! $delivery || $delivery->received_at->lt(now()->subDays($days))) {
+            return response()->json(['status' => 'not_found'], 404);
+        }
+
+        return response()->json(DeliveryStatus::of($delivery, $days));
+    }
+
+    /** The enabled endpoint with this public id, whatever its letter case (only a V2 endpoint is then held to the canonical form). */
+    private static function endpoint(string $publicId): ?WebhookEndpoint
+    {
+        return WebhookEndpoint::where('public_id', strtolower($publicId))->where('enabled', true)->first();
     }
 
     /**

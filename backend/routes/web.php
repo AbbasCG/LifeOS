@@ -47,13 +47,12 @@ Route::prefix('api')->middleware('throttle:api')->group(function (): void {
     Route::post('forgot-password', [AuthController::class, 'forgot'])->middleware('throttle:password-reset');
     Route::post('reset-password', [AuthController::class, 'reset'])->middleware('throttle:auth');
     // Signed webhooks: authenticated by HMAC, so no session, cookies or CSRF token are involved (and no session row is created per call).
-    Route::post('webhooks/{publicId}', [WebhookController::class, 'receive'])->whereUuid('publicId')->middleware('throttle:webhooks')->withoutMiddleware([
-        EncryptCookies::class,
-        AddQueuedCookiesToResponse::class,
-        StartSession::class,
-        ShareErrorsFromSession::class,
-        PreventRequestForgery::class,
-    ]);
+    $stateless = [EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class];
+    Route::post('webhooks/{publicId}', [WebhookController::class, 'receive'])->whereUuid('publicId')->middleware('throttle:webhooks')->withoutMiddleware($stateless);
+    // EMC V2 only (any other endpoint answers 404 endpoint_unavailable): signed Ping and Delivery Status, each with its own rate limit.
+    Route::post('webhooks/{publicId}/ping', [WebhookController::class, 'ping'])->whereUuid('publicId')->middleware('throttle:webhook-ping')->withoutMiddleware($stateless);
+    Route::get('webhooks/{publicId}/deliveries/{eventId}', [WebhookController::class, 'status'])->whereUuid('publicId')
+        ->where('eventId', '[A-Za-z0-9][A-Za-z0-9._:-]{0,119}')->middleware('throttle:webhook-status')->withoutMiddleware($stateless);
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::post('assistant', [AssistantController::class, 'respond'])->middleware('throttle:assistant');
         Route::get('assistant/status', [AssistantController::class, 'status']);
