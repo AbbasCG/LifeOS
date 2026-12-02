@@ -1,0 +1,447 @@
+{
+  "version": "emc-v2-final",
+  "spec": "EMC_INTEGRATION_V2_FINAL.ar.md, section 11",
+  "notes": "Test secrets only, never use them in production. \"canonical\" is the exact signed string (LF line breaks, no trailing newline). \"body\" is the exact UTF-8 request body; body_bytes and body_sha256 are over those bytes. Signatures are lowercase hex. \"presented_signature\" is what the request carries; \"correct_signature\" is what a correct signer computes for that request. Vector 6 uses the legacy V1 scheme: HMAC over \"<timestamp>.<body>\" with prefix sha256=. Rule cases are named RC1..RC24 (RC1-RC17 were R1-R17 in Revision 3, content unchanged) so they are not confused with the EMC review notes R1-R3.",
+  "inputs": {
+    "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+    "previous_secret": "whsec_test_only_previous_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    "public_id": "3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+    "timestamp": "1795694400",
+    "timestamp_utc": "2026-11-26T12:00:00Z"
+  },
+  "vectors": [
+    {
+      "id": 1,
+      "description": "V2 ticket.sync event (active assignment, real EMC ticket URL)",
+      "scheme": "v2",
+      "changed_in_final": true,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV2SYNC0001",
+      "body": "{\"schema_version\":2,\"event_id\":\"evt_01JDV2SYNC0001\",\"type\":\"ticket.sync\",\"occurred_at\":\"2026-11-26T10:00:00Z\",\"ticket\":{\"external_id\":\"ops:1042\",\"version\":7,\"state\":\"open\",\"closed_at\":null,\"title\":\"Replace the meeting-room display\",\"priority\":\"high\",\"due_at\":\"2026-12-01T16:00:00Z\",\"url\":\"https://edumc.nl/dashboard/tickets/1042?review=assigned\"},\"assignment\":{\"assignment_id\":\"asg_9001\",\"status\":\"active\",\"assignee_id\":\"emc-user-42\"}}",
+      "body_bytes": 435,
+      "body_sha256": "10ff9eb530803edc320d4b55d5fc44ab0fd5796473df56e9332674083a4e454a",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63\n\n1795694400\nevt_01JDV2SYNC0001\n10ff9eb530803edc320d4b55d5fc44ab0fd5796473df56e9332674083a4e454a",
+      "correct_signature": "v2=e927093dee7ce08adb7cce0a15d48d37c8626e845abf4da05230113cb6164c64",
+      "presented_signature": "v2=e927093dee7ce08adb7cce0a15d48d37c8626e845abf4da05230113cb6164c64",
+      "expected": "202 accepted; status later processed/applied, applied_version 7"
+    },
+    {
+      "id": 2,
+      "description": "Signed Ping",
+      "scheme": "v2",
+      "changed_in_final": false,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/ping",
+      "timestamp": "1795694400",
+      "delivery": "ping_01JDV2PING0001",
+      "body": "{\"schema_version\":2,\"ping_id\":\"ping_01JDV2PING0001\"}",
+      "body_bytes": 52,
+      "body_sha256": "2e0e1fa9a8c32486c9ae1eed4e6be7920c01069a4aaa90c36fc9b65bf07bc33e",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/ping\n\n1795694400\nping_01JDV2PING0001\n2e0e1fa9a8c32486c9ae1eed4e6be7920c01069a4aaa90c36fc9b65bf07bc33e",
+      "correct_signature": "v2=c22a30303a9f6312f835fda1cccd47b09382a4cce202f7db2b302ea3d15b87a0",
+      "presented_signature": "v2=c22a30303a9f6312f835fda1cccd47b09382a4cce202f7db2b302ea3d15b87a0",
+      "expected": "200 ok, secret=current, owner_ref present"
+    },
+    {
+      "id": 3,
+      "description": "Delivery status (GET)",
+      "scheme": "v2",
+      "changed_in_final": false,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "GET",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/deliveries/evt_01JDV2SYNC0001",
+      "timestamp": "1795694400",
+      "delivery": "req_01JDV2STAT0001",
+      "body": "",
+      "body_bytes": 0,
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nGET\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/deliveries/evt_01JDV2SYNC0001\n\n1795694400\nreq_01JDV2STAT0001\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "correct_signature": "v2=84cfcae4c4b5f19781712ccb9404946f672c40ed70ad25804720cd7caeba6665",
+      "presented_signature": "v2=84cfcae4c4b5f19781712ccb9404946f672c40ed70ad25804720cd7caeba6665",
+      "expected": "200 or 404 {\"status\":\"not_found\"}"
+    },
+    {
+      "id": 4,
+      "description": "Vector 1 signature presented on GET /deliveries",
+      "scheme": "v2",
+      "changed_in_final": true,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "GET",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/deliveries/evt_01JDV2SYNC0001",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV2SYNC0001",
+      "body": "",
+      "body_bytes": 0,
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nGET\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/deliveries/evt_01JDV2SYNC0001\n\n1795694400\nevt_01JDV2SYNC0001\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "correct_signature": "v2=dc497fcbd57ed63dd1ed74c404db5f74393ef6e015e7c0211b65d0081ceabe8a",
+      "presented_signature": "v2=e927093dee7ce08adb7cce0a15d48d37c8626e845abf4da05230113cb6164c64",
+      "expected": "401"
+    },
+    {
+      "id": 5,
+      "description": "Vector 1 signature with one extra space in the body",
+      "scheme": "v2",
+      "changed_in_final": true,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV2SYNC0001",
+      "body": "{\"schema_version\":2,\"event_id\":\"evt_01JDV2SYNC0001\",\"type\":\"ticket.sync\",\"occurred_at\":\"2026-11-26T10:00:00Z\",\"ticket\":{\"external_id\":\"ops:1042\",\"version\": 7,\"state\":\"open\",\"closed_at\":null,\"title\":\"Replace the meeting-room display\",\"priority\":\"high\",\"due_at\":\"2026-12-01T16:00:00Z\",\"url\":\"https://edumc.nl/dashboard/tickets/1042?review=assigned\"},\"assignment\":{\"assignment_id\":\"asg_9001\",\"status\":\"active\",\"assignee_id\":\"emc-user-42\"}}",
+      "body_bytes": 436,
+      "body_sha256": "70c50ae584404f5e0b03b12cb7cb0b2376333708d5998c29eaf83c822dc6a22b",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63\n\n1795694400\nevt_01JDV2SYNC0001\n70c50ae584404f5e0b03b12cb7cb0b2376333708d5998c29eaf83c822dc6a22b",
+      "correct_signature": "v2=1a431e781bee55a0d11675d14daafb4ef8ae6e512b2ac35f0427713e3391ce1f",
+      "presented_signature": "v2=e927093dee7ce08adb7cce0a15d48d37c8626e845abf4da05230113cb6164c64",
+      "expected": "401"
+    },
+    {
+      "id": 6,
+      "description": "Legacy V1 signature",
+      "scheme": "v1",
+      "changed_in_final": false,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV1LEGACY01",
+      "body": "{\"schema_version\":1,\"event_id\":\"evt_01JDV1LEGACY01\",\"type\":\"ticket.updated\",\"occurred_at\":\"2026-11-26T10:00:00Z\",\"ticket\":{\"external_id\":\"T-1042\",\"version\":6,\"title\":\"Replace the meeting-room display\",\"priority\":\"high\"}}",
+      "body_bytes": 220,
+      "body_sha256": "6f10345a69b0ce68f86fa569c0fcc384df2917a65dba8f999215094fe1b45319",
+      "canonical": "1795694400.{\"schema_version\":1,\"event_id\":\"evt_01JDV1LEGACY01\",\"type\":\"ticket.updated\",\"occurred_at\":\"2026-11-26T10:00:00Z\",\"ticket\":{\"external_id\":\"T-1042\",\"version\":6,\"title\":\"Replace the meeting-room display\",\"priority\":\"high\"}}",
+      "correct_signature": "sha256=ffca285b7443a1d6d8a1690f2c35e97a0420a5148b7a52671903b42e0d03679a",
+      "presented_signature": "sha256=ffca285b7443a1d6d8a1690f2c35e97a0420a5148b7a52671903b42e0d03679a",
+      "expected": "generic endpoint: 202; EMC endpoint: 401"
+    },
+    {
+      "id": 7,
+      "description": "v2 signature over a V1 body",
+      "scheme": "v2",
+      "changed_in_final": false,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV1LEGACY01",
+      "body": "{\"schema_version\":1,\"event_id\":\"evt_01JDV1LEGACY01\",\"type\":\"ticket.updated\",\"occurred_at\":\"2026-11-26T10:00:00Z\",\"ticket\":{\"external_id\":\"T-1042\",\"version\":6,\"title\":\"Replace the meeting-room display\",\"priority\":\"high\"}}",
+      "body_bytes": 220,
+      "body_sha256": "6f10345a69b0ce68f86fa569c0fcc384df2917a65dba8f999215094fe1b45319",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63\n\n1795694400\nevt_01JDV1LEGACY01\n6f10345a69b0ce68f86fa569c0fcc384df2917a65dba8f999215094fe1b45319",
+      "correct_signature": "v2=1a2156328f398e7370d4f220f05ffd607ff6e8c10ac11b1fd8219c251597c5f3",
+      "presented_signature": "v2=1a2156328f398e7370d4f220f05ffd607ff6e8c10ac11b1fd8219c251597c5f3",
+      "expected": "generic endpoint: 202; EMC endpoint: 202 then failed/schema_unsupported"
+    },
+    {
+      "id": 8,
+      "description": "Arabic title, raw UTF-8",
+      "scheme": "v2",
+      "changed_in_final": false,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV2ARABIC01",
+      "body": "{\"schema_version\":2,\"event_id\":\"evt_01JDV2ARABIC01\",\"type\":\"ticket.sync\",\"occurred_at\":\"2026-11-26T10:00:00Z\",\"ticket\":{\"external_id\":\"T-2001\",\"version\":1,\"state\":\"open\",\"closed_at\":null,\"title\":\"استبدال شاشة غرفة الاجتماعات\",\"priority\":\"medium\",\"due_at\":null,\"url\":null},\"assignment\":{\"assignment_id\":\"asg_9002\",\"status\":\"active\",\"assignee_id\":\"emc-user-42\"}}",
+      "body_bytes": 385,
+      "body_sha256": "80a55d917d47a534ebda226efcc6835495fa14a1fb0925f9d407eeca7edf716f",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63\n\n1795694400\nevt_01JDV2ARABIC01\n80a55d917d47a534ebda226efcc6835495fa14a1fb0925f9d407eeca7edf716f",
+      "correct_signature": "v2=72dbfed1db1401fe53c950ff8d138ce8b58dfe2cd95cecc1c5d9d620dc0cab63",
+      "presented_signature": "v2=72dbfed1db1401fe53c950ff8d138ce8b58dfe2cd95cecc1c5d9d620dc0cab63",
+      "expected": "202 accepted"
+    },
+    {
+      "id": 9,
+      "description": "Ping signed with the previous secret",
+      "scheme": "v2",
+      "changed_in_final": false,
+      "secret": "whsec_test_only_previous_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/ping",
+      "timestamp": "1795694400",
+      "delivery": "ping_01JDV2PING0001",
+      "body": "{\"schema_version\":2,\"ping_id\":\"ping_01JDV2PING0001\"}",
+      "body_bytes": 52,
+      "body_sha256": "2e0e1fa9a8c32486c9ae1eed4e6be7920c01069a4aaa90c36fc9b65bf07bc33e",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63/ping\n\n1795694400\nping_01JDV2PING0001\n2e0e1fa9a8c32486c9ae1eed4e6be7920c01069a4aaa90c36fc9b65bf07bc33e",
+      "correct_signature": "v2=2956b5f8af3f231ffad7a183116bde1bfd8585ae74190655d228553d9f0f0a02",
+      "presented_signature": "v2=2956b5f8af3f231ffad7a183116bde1bfd8585ae74190655d228553d9f0f0a02",
+      "expected": "within 24 h of rotation: 200 secret=previous; after expiry or --revoke-previous: 401"
+    },
+    {
+      "id": 10,
+      "description": "Minimal ended payload (T2)",
+      "scheme": "v2",
+      "changed_in_final": true,
+      "secret": "whsec_test_only_7f3a9c2e5b8d1f4a6c0e3b9d2a5f8c1e",
+      "method": "POST",
+      "path": "/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+      "timestamp": "1795694400",
+      "delivery": "evt_01JDV2ENDED001",
+      "body": "{\"schema_version\":2,\"event_id\":\"evt_01JDV2ENDED001\",\"type\":\"ticket.sync\",\"occurred_at\":\"2026-11-29T15:00:00Z\",\"ticket\":{\"external_id\":\"ops:1042\",\"version\":8},\"assignment\":{\"assignment_id\":\"asg_9001\",\"status\":\"ended\"}}",
+      "body_bytes": 217,
+      "body_sha256": "5e77eb445cc997cfa333bf3279e1d93f716886d3c1ed65f4c5411556ab367ef0",
+      "canonical": "LIFEOS-HMAC-SHA256-V2\nPOST\n/api/webhooks/3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63\n\n1795694400\nevt_01JDV2ENDED001\n5e77eb445cc997cfa333bf3279e1d93f716886d3c1ed65f4c5411556ab367ef0",
+      "correct_signature": "v2=d33e9e56c76da9a3d6555e7ef4d4a37169a995100a65e539398f85706977d6c8",
+      "presented_signature": "v2=d33e9e56c76da9a3d6555e7ef4d4a37169a995100a65e539398f85706977d6c8",
+      "expected": "202 accepted; status later processed/applied, applied_version 8; task content unchanged"
+    }
+  ],
+  "snapshots": {
+    "rule": "sha256 of json_encode(keys sorted at every level, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES). Active or full: ticket{external_id,version,state,closed_at,title(cleaned, max 200),priority(as sent),due_at(UTC, seconds, Z),url(after validation, else null)} + assignment{assignment_id,status}. Ended: ticket{external_id,version} + assignment{assignment_id,status} only.",
+    "examples": [
+      {
+        "for_vector": 1,
+        "canonical_snapshot": "{\"assignment\":{\"assignment_id\":\"asg_9001\",\"status\":\"active\"},\"ticket\":{\"closed_at\":null,\"due_at\":\"2026-12-01T16:00:00Z\",\"external_id\":\"ops:1042\",\"priority\":\"high\",\"state\":\"open\",\"title\":\"Replace the meeting-room display\",\"url\":\"https://edumc.nl/dashboard/tickets/1042?review=assigned\",\"version\":7}}",
+        "snapshot_sha256": "726511cfe9ee5a665398342a76f99b2b632d0684b082ae36ee9a238b5e8f4196"
+      },
+      {
+        "for_vector": 8,
+        "canonical_snapshot": "{\"assignment\":{\"assignment_id\":\"asg_9002\",\"status\":\"active\"},\"ticket\":{\"closed_at\":null,\"due_at\":null,\"external_id\":\"T-2001\",\"priority\":\"medium\",\"state\":\"open\",\"title\":\"استبدال شاشة غرفة الاجتماعات\",\"url\":null,\"version\":1}}",
+        "snapshot_sha256": "8ac21d605245720936cc631792f6d713a95123c47f3864c54d2fc807ee9e25f0"
+      },
+      {
+        "for_vector": 10,
+        "canonical_snapshot": "{\"assignment\":{\"assignment_id\":\"asg_9001\",\"status\":\"ended\"},\"ticket\":{\"external_id\":\"ops:1042\",\"version\":8}}",
+        "snapshot_sha256": "1683630594ac33df27409e76e2f468b97a397a3de712f297d53de3a51810631f",
+        "note": "identical for any ended body of this ticket, version and cycle, whatever extra content fields it carries"
+      }
+    ]
+  },
+  "rule_cases": [
+    {
+      "id": "RC1",
+      "request": "Vector 2 with the server clock 300 s ahead or behind the timestamp",
+      "expected": "200"
+    },
+    {
+      "id": "RC2",
+      "request": "Vector 2 with the server clock 301 s ahead or behind (signature valid)",
+      "expected": "401 {\"error\":\"timestamp_out_of_window\"}"
+    },
+    {
+      "id": "RC3",
+      "request": "Vector 3 with the UUID in upper case",
+      "expected": "400 (non-canonical path, rejected before the signature check)"
+    },
+    {
+      "id": "RC4",
+      "request": "Vector 3 with a trailing slash",
+      "expected": "400"
+    },
+    {
+      "id": "RC5",
+      "request": "Vector 3 with %3A instead of : in the event id",
+      "expected": "400"
+    },
+    {
+      "id": "RC6",
+      "request": "HEAD on any of the three paths",
+      "expected": "405"
+    },
+    {
+      "id": "RC7",
+      "request": "GET /deliveries/{eventId} with a non-empty body",
+      "expected": "400"
+    },
+    {
+      "id": "RC8",
+      "request": "Any webhook path with a query string",
+      "expected": "400"
+    },
+    {
+      "id": "RC9",
+      "request": "V1 signature (sha256=) on /ping or /deliveries",
+      "expected": "401"
+    },
+    {
+      "id": "RC10",
+      "request": "V1 signature (sha256=) on a schema_version 2 body",
+      "expected": "401"
+    },
+    {
+      "id": "RC11",
+      "request": "X-LifeOS-Signature sent twice, or one value carrying both sha256= and v2=",
+      "expected": "sent twice: 400 {\"error\":\"duplicate_header\"}; combined in one value: 401"
+    },
+    {
+      "id": "RC12",
+      "request": "Vector 1 with the signature hex in upper case",
+      "expected": "401"
+    },
+    {
+      "id": "RC13",
+      "request": "Vector 1 body with event_id different from X-LifeOS-Delivery (re-signed correctly)",
+      "expected": "400"
+    },
+    {
+      "id": "RC14",
+      "request": "Vector 1 delivered again with the same bytes (new timestamp and signature)",
+      "expected": "202 {\"status\":\"duplicate\"}"
+    },
+    {
+      "id": "RC15",
+      "request": "Same event_id as vector 1 with a different body (re-signed correctly)",
+      "expected": "409 {\"status\":\"conflict\",\"error_code\":\"event_id_reused\"}"
+    },
+    {
+      "id": "RC16",
+      "request": "EMC V2 body larger than 64 KB",
+      "expected": "413"
+    },
+    {
+      "id": "RC17",
+      "request": "X-LifeOS-Timestamp, X-LifeOS-Delivery or Content-Type sent twice",
+      "expected": "400 {\"error\":\"duplicate_header\"} (tested through Nginx + PHP-FPM, not only in PHP)"
+    },
+    {
+      "id": "RC18",
+      "request": "Vector 10 body with extra ticket content fields (title, priority, state, url...), re-signed",
+      "expected": "202; processed; content fields ignored and not validated; snapshot_sha256 equals the vector 10 snapshot"
+    },
+    {
+      "id": "RC19",
+      "request": "Ended body (as vector 10) without ticket.version or without assignment.assignment_id",
+      "expected": "202 then failed/invalid_payload"
+    },
+    {
+      "id": "RC20",
+      "request": "Active body (as vector 1) without ticket.title or ticket.state or ticket.priority",
+      "expected": "202 then failed/invalid_payload (the minimal form is allowed only for ended)"
+    },
+    {
+      "id": "RC21",
+      "request": "Vector 10 sent again with a new event_id (same version 8, same cycle)",
+      "expected": "202; processed/stale_ignored, applied_version 8 (confirmation)"
+    },
+    {
+      "id": "RC22",
+      "request": "Vector 1 with a ticket.url from url_cases marked \"drop\"",
+      "expected": "202; processed/applied; the link is dropped (stored as null), the event still applies"
+    },
+    {
+      "id": "RC23",
+      "request": "Vector 2 (Ping) response",
+      "expected": "owner_ref matches ^own_[a-z2-7]{26}$; identical before and after secret rotation and after the endpoint for the same user and account_key is recreated; different for another LifeOS user or another account_key"
+    },
+    {
+      "id": "RC24",
+      "request": "priority \"urgent\", \"normal\" or \"HIGH\" in an active body",
+      "expected": "202 then failed/unknown_priority"
+    }
+  ],
+  "url_cases": {
+    "rule": "https only; host edumc.nl exactly (case-insensitive), no subdomain; port absent or 443; no user, password or fragment; path ^/dashboard/tickets/[1-9][0-9]*$; query absent or exactly review=assigned. Applies to EMC V2 only. A dropped link does not fail the event.",
+    "cases": [
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042?review=assigned",
+        "expected": "keep"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042",
+        "expected": "keep"
+      },
+      {
+        "url": "https://edumc.nl:443/dashboard/tickets/1042?review=assigned",
+        "expected": "keep"
+      },
+      {
+        "url": "https://EDUMC.NL/dashboard/tickets/1042",
+        "expected": "keep"
+      },
+      {
+        "url": "http://edumc.nl/dashboard/tickets/1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://app.edumc.nl/dashboard/tickets/1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl.example.com/dashboard/tickets/1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl:8443/dashboard/tickets/1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://user:pw@edumc.nl/dashboard/tickets/1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042#comments",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/0",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/01042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/ops:1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042/",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042/edit",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/%31042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/tickets/1042",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042?",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042?review=other",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042?Review=assigned",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042?review=assigned&x=1",
+        "expected": "drop"
+      },
+      {
+        "url": "https://edumc.nl/dashboard/tickets/1042?review=assigned&review=assigned",
+        "expected": "drop"
+      }
+    ]
+  },
+  "ping_response_example": {
+    "status": "ok",
+    "ping_id": "ping_01JDV2PING0001",
+    "public_id": "3f6c2a9e-8b1d-4e7a-9c55-2d0f4b7a1e63",
+    "account_key": "default",
+    "owner_ref": "own_7kq2m5xw4hc3tn6vjr2pd4zy3a",
+    "contract": {
+      "schema_versions": [
+        2
+      ],
+      "signature_versions": [
+        "v2"
+      ]
+    },
+    "secret": "current",
+    "server_time": "2026-11-26T12:00:00Z"
+  }
+}

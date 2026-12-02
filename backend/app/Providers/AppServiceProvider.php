@@ -61,6 +61,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('integrations', fn (Request $request) => [Limit::perMinute(30)->by('int:'.$identity($request)), Limit::perMinute(120)->by('int-ip:'.$request->ip())]);
         // Public webhook receiver: per endpoint+IP and per IP, so one noisy sender cannot starve the others.
         RateLimiter::for('webhooks', fn (Request $request) => [Limit::perMinute(120)->by('wh:'.$request->route('publicId').'|'.$request->ip()), Limit::perMinute(600)->by('wh-ip:'.$request->ip())]);
+        // EMC V2 Ping and Delivery Status: before anything else only the per-address cap shared with the receiver. Their per-endpoint limits
+        // (10 and 60 a minute) count signed requests only, in WebhookController, so unsigned traffic to a known public id cannot use up the
+        // sender's budget; unsigned attempts are capped by the bad-signature limit in EmcV2RequestGate.
+        RateLimiter::for('webhook-signed', fn (Request $request) => Limit::perMinute(600)->by('wh-ip:'.$request->ip()));
         // What's New / discovery writes (seen, postponed, tried, tour progress): generous for real use, bounded against loops.
         RateLimiter::for('discovery', fn (Request $request) => Limit::perMinute(60)->by('disc:'.$identity($request)));
         RateLimiter::for('password-reset', fn (Request $request) => Limit::perMinute(3)->by('reset:'.$request->ip()));

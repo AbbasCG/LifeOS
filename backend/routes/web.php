@@ -47,13 +47,15 @@ Route::prefix('api')->middleware('throttle:api')->group(function (): void {
     Route::post('forgot-password', [AuthController::class, 'forgot'])->middleware('throttle:password-reset');
     Route::post('reset-password', [AuthController::class, 'reset'])->middleware('throttle:auth');
     // Signed webhooks: authenticated by HMAC, so no session, cookies or CSRF token are involved (and no session row is created per call).
-    Route::post('webhooks/{publicId}', [WebhookController::class, 'receive'])->whereUuid('publicId')->middleware('throttle:webhooks')->withoutMiddleware([
-        EncryptCookies::class,
-        AddQueuedCookiesToResponse::class,
-        StartSession::class,
-        ShareErrorsFromSession::class,
-        PreventRequestForgery::class,
-    ]);
+    $stateless = [EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class];
+    Route::post('webhooks/{publicId}', [WebhookController::class, 'receive'])->whereUuid('publicId')->middleware('throttle:webhooks')->withoutMiddleware($stateless);
+    // EMC V2 only (any other endpoint answers 404 endpoint_unavailable): signed Ping and Delivery Status, limited per endpoint once signed.
+    Route::post('webhooks/{publicId}/ping', [WebhookController::class, 'ping'])->whereUuid('publicId')->middleware('throttle:webhook-signed')->withoutMiddleware($stateless);
+    Route::get('webhooks/{publicId}/deliveries/{eventId}', [WebhookController::class, 'status'])->whereUuid('publicId')
+        ->where('eventId', '[A-Za-z0-9][A-Za-z0-9._:-]{0,119}')->middleware('throttle:webhook-signed')->withoutMiddleware($stateless);
+    // OPTIONS (and any other unlisted method) on the two V2 paths is 405, not the router's automatic 200.
+    Route::options('webhooks/{publicId}/ping', [WebhookController::class, 'methodNotAllowed'])->whereUuid('publicId')->defaults('allow', 'POST')->withoutMiddleware($stateless);
+    Route::options('webhooks/{publicId}/deliveries/{eventId}', [WebhookController::class, 'methodNotAllowed'])->whereUuid('publicId')->defaults('allow', 'GET')->withoutMiddleware($stateless);
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::post('assistant', [AssistantController::class, 'respond'])->middleware('throttle:assistant');
         Route::get('assistant/status', [AssistantController::class, 'status']);

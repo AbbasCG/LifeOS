@@ -18,5 +18,10 @@ interface WebhookHandler
 {
     public function supports(string $providerKey): bool;
 
+    /**
+     * A handler may record the public result of the delivery on it (V2 contract 7.3, 7.4): $delivery->outcome (applied, stale_ignored or
+     * version_conflict), $delivery->event_version and $delivery->applied_version. They are saved with the final status; leave them unset when
+     * there is no such result.
+     */
     public function handle(WebhookEndpoint $endpoint, WebhookDelivery $delivery): void;
 }

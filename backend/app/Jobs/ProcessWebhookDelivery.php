@@ -69,7 +69,7 @@ class ProcessWebhookDelivery implements ShouldQueue
                 if (! $delivery->endpoint?->enabled) {
                     // Disabling an endpoint (e.g. after a leaked secret) also stops what it had already accepted. The payload is kept, so
                     // lifeos:webhooks:retry can process it once the endpoint is enabled again.
-                    $delivery->forceFill(['status' => 'failed', 'processed_at' => now(), 'next_attempt_at' => null, 'last_error' => 'The endpoint is disabled.'])->save();
+                    $delivery->forceFill(['status' => 'failed', 'processed_at' => now(), 'next_attempt_at' => null, 'last_error' => 'The endpoint is disabled.', 'error_code' => 'endpoint_disabled'])->save();
 
                     return;
                 }
@@ -77,12 +77,12 @@ class ProcessWebhookDelivery implements ShouldQueue
                 foreach (app()->tagged('integrations.webhook_handlers') as $handler) {
                     /** @var WebhookHandler $handler */
                     if ($handler->supports($delivery->endpoint->provider_key)) {
-                        $handler->handle($delivery->endpoint, $delivery);
+                        $handler->handle($delivery->endpoint, $delivery);   // may set outcome, event_version, applied_version
                         $handled = true;
                     }
                 }
                 $delivery->forceFill([
-                    'status' => $handled ? 'processed' : 'ignored', 'processed_at' => now(), 'payload' => null,
+                    'status' => $handled ? 'processed' : 'ignored', 'processed_at' => now(), 'payload' => null, 'error_code' => null,
                     'attempts' => min(self::MAX_COUNTER, $delivery->attempts + 1), 'last_error' => null, 'next_attempt_at' => null,
                 ])->save();
             });
@@ -162,6 +162,9 @@ class ProcessWebhookDelivery implements ShouldQueue
                 'last_error' => self::describe($e),
                 'next_attempt_at' => $delay === null ? null : now()->addSeconds($delay),
                 'processed_at' => $final ? now() : null,
+                // The public reason of a final failure (V2 contract 7.5): the handler's own for a permanent one, otherwise the temporary
+                // errors simply ran out of attempts.
+                'error_code' => ! $final ? null : ($e instanceof PermanentWebhookException ? $e->errorCode : 'temporary_failure'),
             ]);
 
         return $written === 1 ? $delay : null;

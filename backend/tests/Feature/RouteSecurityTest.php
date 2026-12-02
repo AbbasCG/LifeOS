@@ -26,9 +26,10 @@ class RouteSecurityTest extends TestCase
 
     /**
      * The sign-in family, plus the webhook receiver: it has no user session by design and is authenticated by an HMAC signature
-     * instead (see WebhookTest, which covers signature, replay, size and disabled-endpoint behaviour).
+     * instead (see WebhookTest, which covers signature, replay, size and disabled-endpoint behaviour). The EMC V2 Ping and Delivery Status
+     * routes likewise: signature v2 only, 404 for any endpoint that is not EMC V2; their OPTIONS routes only answer 405 (see EmcV2TransportTest).
      */
-    private const PUBLIC = ['POST api/forgot-password', 'POST api/login', 'POST api/register', 'POST api/reset-password', 'POST api/two-factor-challenge', 'POST api/webhooks/{publicId}'];
+    private const PUBLIC = ['GET api/webhooks/{publicId}/deliveries/{eventId}', 'OPTIONS api/webhooks/{publicId}/deliveries/{eventId}', 'OPTIONS api/webhooks/{publicId}/ping', 'POST api/forgot-password', 'POST api/login', 'POST api/register', 'POST api/reset-password', 'POST api/two-factor-challenge', 'POST api/webhooks/{publicId}', 'POST api/webhooks/{publicId}/ping'];
 
     /**
      * @return array<string, array{string, string}> "METHOD uri" => [method, uri with parameters filled in]

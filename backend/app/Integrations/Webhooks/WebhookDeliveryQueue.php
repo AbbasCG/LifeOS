@@ -22,6 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 class WebhookDeliveryQueue
 {
+    /** Failure codes of an EMC V2 delivery that the same bytes may be processed again for (V2 contract 3.4). */
+    public const V2_RETRYABLE = ['temporary_failure', 'internal_error', 'endpoint_disabled'];
+
     /** The only statuses that can be queued again; "processed" and "ignored" are final. */
     private const REQUEUEABLE = ['failed', 'accepted', 'retrying'];
 
@@ -81,6 +84,15 @@ class WebhookDeliveryQueue
             return in_array($delivery->status, ['accepted', 'retrying'], true)
                 ? "status is {$delivery->status} and its job is not overdue yet"
                 : "status is {$delivery->status}, only failed or stuck deliveries can be processed again";
+        }
+        if ($delivery->status === 'failed' && $delivery->endpoint?->isEmcV2() && ! in_array($delivery->error_code ?? 'internal_error', self::V2_RETRYABLE, true)) {
+            // EMC V2 (contract 3.4): only a temporary or unclassified failure, or one caused by a disabled endpoint, is worth another run.
+            return "it failed permanently ({$delivery->error_code})";
+        }
+        if ($delivery->status === 'failed' && $delivery->endpoint?->isEmcV2() && $delivery->size > 0 && $delivery->payload === null) {
+            // EMC V2 (contract 7.5, payload_expired): once the retention emptied a failed payload it is not run again, even from redelivered
+            // bytes; the sender sends the current snapshot under a new event_id instead.
+            return 'the payload expired';
         }
         if ($rawBody !== null && ! hash_equals($delivery->payload_sha256, hash('sha256', $rawBody))) {
             return 'the redelivered body differs from the recorded one';
